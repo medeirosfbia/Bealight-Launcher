@@ -15,7 +15,7 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel({}),
+    new MakerSquirrel({ setupIcon: 'src/assets/icon.ico' }),
     new MakerZIP({}, ['darwin']),
     new MakerDeb({
       options: {

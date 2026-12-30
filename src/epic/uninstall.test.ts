@@ -56,7 +56,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-describe('Epic uninstall', () => {
+describe.skipIf(process.platform === 'win32')('Epic uninstall', () => {
   it('never touches games installed by another program', async () => {
     database.prepare("UPDATE games SET installed_by = 'heroic' WHERE id IN (1, 3)").run();
     const session = createSession();

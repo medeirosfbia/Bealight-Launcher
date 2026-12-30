@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('biblioteca', {
+  // Só no Linux os jogos de Windows passam pelo Wine.
+  usesWine: process.platform === 'linux',
   getStatus: (featured) => ipcRenderer.invoke('library:getStatus', featured),
   listGames: (filter) => ipcRenderer.invoke('library:listGames', filter),
   setFavorite: (gameId, favorite) => ipcRenderer.invoke('library:setFavorite', gameId, favorite),

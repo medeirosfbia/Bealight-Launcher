@@ -2,7 +2,7 @@ const { lstat, rm, rmdir } = require('node:fs/promises');
 const path = require('node:path');
 const { SETUP_LOG } = require('./game-fixes');
 const { getDefaultPrefix, getInstallOptions, getSharedPrefix } = require('./install-options');
-const { findProcessesByEnv } = require('./processes');
+const { findProcessesByEnv, findProcessesIn } = require('./processes');
 
 // Tudo o que o Wine, o Proton e o umu criam na raiz de um prefixo. Só estes itens
 // são apagados: a pasta escolhida pode guardar outros arquivos da pessoa.
@@ -66,7 +66,10 @@ function isPrefixShared(database, home, game, prefix) {
     });
 }
 
-async function getUninstallOptions(database, home, game) {
+async function getUninstallOptions(database, home, game, platform = process.platform) {
+  if (platform !== 'linux') {
+    return { winePrefix: null, prefixState: 'missing' };
+  }
   const { winePrefix } = await getInstallOptions(database, home, game);
   const isPrefix =
     (await getStats(winePrefix))?.isDirectory() &&
@@ -102,6 +105,13 @@ async function isPrefixInUse(prefix) {
   return pids.length > 0;
 }
 
+async function isGameOpen(game, winePrefix) {
+  if (process.platform === 'win32') {
+    return Boolean(game.install_path) && (await findProcessesIn(game.install_path)).length > 0;
+  }
+  return winePrefix !== null && isPrefixInUse(winePrefix);
+}
+
 async function uninstallEpicGame(database, session, home, game, choice, logPath) {
   if (!game.installed) {
     throw new Error('Este jogo não está instalado.');
@@ -114,7 +124,7 @@ async function uninstallEpicGame(database, session, home, game, choice, logPath)
   if (removesPrefix && prefixState === 'shared') {
     throw new Error('O prefixo do Wine também é usado por outros jogos e não pode ser removido.');
   }
-  if (await isPrefixInUse(winePrefix)) {
+  if (await isGameOpen(game, winePrefix)) {
     throw new Error('Feche o jogo antes de desinstalá-lo.');
   }
 

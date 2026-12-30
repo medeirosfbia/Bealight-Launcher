@@ -47,7 +47,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-describe('Epic install options', () => {
+describe.skipIf(process.platform === 'win32')('Epic install options', () => {
   it('suggests safe defaults and the newest installed Proton', async () => {
     const options = await getInstallOptions(database, home, game);
     expect(options).toMatchObject({

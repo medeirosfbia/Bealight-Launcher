@@ -1,3 +1,4 @@
+const { execFileSync } = require('node:child_process');
 const { readdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
 
@@ -46,9 +47,43 @@ async function readVdf(file) {
   }
 }
 
+// Linha do "reg query": nome, tipo e valor. A Steam grava o caminho com barras comuns.
+function parseSteamPath(output) {
+  const [, value] = /^\s*SteamPath\s+REG_SZ\s+(\S.*?)\s*$/im.exec(output) ?? [];
+  return value && path.win32.isAbsolute(value) ? path.win32.normalize(value) : null;
+}
+
+let registeredSteam;
+
+// Quem instala a Steam em outra pasta só deixa o caminho no registro do Windows.
+function findRegisteredSteam() {
+  if (registeredSteam === undefined) {
+    registeredSteam = null;
+    try {
+      registeredSteam = parseSteamPath(
+        execFileSync(
+          path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'),
+          ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
+          { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+        ),
+      );
+    } catch {
+      // Sem a Steam instalada, a chave não existe.
+    }
+  }
+  return registeredSteam;
+}
+
 function getSteamDirectories(home, platform = process.platform) {
   if (platform === 'win32') {
-    return ['C:\\Program Files (x86)\\Steam'];
+    const standard = path.win32.join(
+      process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+      'Steam',
+    );
+    const registered = process.platform === 'win32' ? findRegisteredSteam() : null;
+    return registered && registered.toLowerCase() !== standard.toLowerCase()
+      ? [registered, standard]
+      : [standard];
   }
   if (platform === 'darwin') {
     return [path.join(home, 'Library/Application Support/Steam')];
@@ -154,6 +189,7 @@ async function readLocalPlaytime(home, steamId, platform) {
 module.exports = {
   findLocalAccount,
   getSteamDirectories,
+  parseSteamPath,
   parseVdf,
   readInstalledGames,
   readLocalPlaytime,

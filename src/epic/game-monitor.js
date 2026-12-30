@@ -2,13 +2,18 @@ const { randomUUID } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { mkdir, open, rm } = require('node:fs/promises');
 const path = require('node:path');
-const { findProcessesByEnv } = require('./processes');
+const {
+  findProcessesByEnv,
+  findProcessesIn,
+  killWindowsProcesses,
+} = require('./processes');
 
 const RUN_VARIABLE = 'BEALIGHT_GAME_RUN';
 const POLL_MS = 250;
 const STARTUP_MS = 90000;
 const EARLY_EXIT_MS = 25000;
 const KILL_DELAY_MS = 4000;
+const WINDOWS_POLL_MS = 3000;
 const MAX_READ = 256 * 1024;
 // Programas que só abrem janelas de falha: o depurador do Wine e o relator da Unity.
 const HIDDEN_PROGRAMS = ['winedbg.exe', 'UnityCrashHandler64.exe', 'UnityCrashHandler32.exe'];
@@ -35,8 +40,9 @@ function parseMessageBoxes(log) {
 // Acompanha os jogos abertos. Emite "change" com o estado de cada um:
 // starting, running, ended ou failed.
 class GameMonitor extends EventEmitter {
-  constructor(userDataPath) {
+  constructor(userDataPath, platform = process.platform) {
     super();
+    this.platform = platform;
     this.logDirectory = path.join(userDataPath, 'epic', 'logs');
     this.runs = new Map();
   }
@@ -110,6 +116,9 @@ class GameMonitor extends EventEmitter {
   }
 
   getEnvironment(run, env) {
+    if (this.platform !== 'linux') {
+      return env;
+    }
     return {
       ...env,
       [RUN_VARIABLE]: run.id,
@@ -155,15 +164,33 @@ class GameMonitor extends EventEmitter {
       }
     };
     run.timer = setTimeout(poll, POLL_MS);
+    if (this.platform === 'win32') {
+      this.update(run, 'running');
+    }
     child.once('exit', (code) => {
       run.exited = true;
       clearTimeout(run.timer);
-      void this.finish(run, code).catch((error) =>
+      void this.waitForGame(run)
+        .then(() => this.finish(run, code)).catch((error) =>
         console.error('Não foi possível concluir o acompanhamento do jogo.', error),
       );
     });
     if (run.stopping) {
       void this.terminate(run);
+    }
+  }
+
+  // Muitos jogos de Windows abrem por um iniciador, que fecha e deixa o jogo rodando.
+  async waitForGame(run) {
+    if (this.platform !== 'win32' || !run.game.install_path) {
+      return;
+    }
+    try {
+      while ((await findProcessesIn(run.game.install_path)).length > 0) {
+        await new Promise((resolve) => setTimeout(resolve, WINDOWS_POLL_MS));
+      }
+    } catch (error) {
+      console.error('Não foi possível acompanhar os processos do jogo.', error);
     }
   }
 
@@ -216,7 +243,25 @@ class GameMonitor extends EventEmitter {
     }
   }
 
+  async terminateOnWindows(run) {
+    const find = async () => {
+      const pids = run.game.install_path ? await findProcessesIn(run.game.install_path) : [];
+      return run.exited ? pids : [...new Set([run.child.pid, ...pids])];
+    };
+    try {
+      await killWindowsProcesses(await find(), { force: false });
+      await new Promise((resolve) => setTimeout(resolve, KILL_DELAY_MS));
+      await killWindowsProcesses(await find(), { force: true });
+    } catch (error) {
+      console.error('Não foi possível encerrar o jogo.', error);
+    }
+  }
+
   async terminate(run) {
+    if (this.platform === 'win32') {
+      await this.terminateOnWindows(run);
+      return;
+    }
     const signal = async (name) => {
       const pids = await findProcessesByEnv(RUN_VARIABLE, (value) => value === run.id);
       for (const pid of pids) {
@@ -247,6 +292,12 @@ class GameMonitor extends EventEmitter {
     }
   }
 
+  getEarlyExitTip() {
+    return this.platform === 'linux'
+      ? 'Se não foi você, tente outra versão do Proton em “Opções do Wine”.'
+      : null;
+  }
+
   async finish(run, code) {
     const duration = Date.now() - run.startedAt;
     try {
@@ -272,7 +323,9 @@ class GameMonitor extends EventEmitter {
           'failed',
           run.warning
             ? `O jogo fechou logo depois de abrir. ${run.warning}`
-            : 'O jogo fechou logo depois de abrir. Se não foi você, tente outra versão do Proton em “Opções do Wine”.',
+            : ['O jogo fechou logo depois de abrir.', this.getEarlyExitTip()]
+                .filter(Boolean)
+                .join(' '),
         );
       } else {
         this.update(run, 'ended');

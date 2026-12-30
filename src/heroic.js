@@ -6,6 +6,10 @@ const { findCommand, startDetached } = require('./external-launcher');
 const FLATPAK_ID = 'com.heroicgameslauncher.hgl';
 
 function getHeroicSources(home) {
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    return [{ kind: 'native', directory: path.join(appData, 'heroic') }];
+  }
   return [
     { kind: 'native', directory: path.join(home, '.config/heroic') },
     { kind: 'flatpak', directory: path.join(home, '.var/app', FLATPAK_ID, 'config/heroic') },
@@ -150,9 +154,24 @@ async function refreshHeroicInstalls(database, home) {
   return changed.length > 0;
 }
 
+// O instalador do Heroic no Windows usa a pasta de programas, da máquina ou do usuário.
+async function findWindowsHeroic(env) {
+  const folders = [
+    env.ProgramFiles,
+    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'),
+  ].filter(Boolean);
+  for (const folder of folders) {
+    const file = path.join(folder, 'Heroic', 'Heroic.exe');
+    if (await exists(file)) {
+      return file;
+    }
+  }
+  return null;
+}
+
 // Pede ao Heroic que abra o jogo sem mostrar a janela dele, como fazem os atalhos que
 // ele cria. Assim valem o prefixo, as configurações e os saves de lá.
-async function launchHeroicGame(game, home, env = process.env) {
+async function launchHeroicGame(game, home, { openLink, env = process.env }) {
   const external = game.platform === 'external';
   const appName = game.external_id;
   const installs = await (external ? readHeroicSideloads(home) : readHeroicInstalls(home));
@@ -161,7 +180,14 @@ async function launchHeroicGame(game, home, env = process.env) {
     throw new Error('Este jogo não está mais instalado pelo Heroic.');
   }
   const query = new URLSearchParams({ appName, runner: external ? 'sideload' : 'legendary' });
-  const args = ['--no-gui', `heroic://launch?${query}`];
+  const link = `heroic://launch?${query}`;
+  const args = ['--no-gui', link];
+  if (process.platform === 'win32') {
+    const program = await findWindowsHeroic(env);
+    // Instalado em outra pasta, ele ainda atende ao endereço, mas mostra a janela.
+    await (program ? startDetached(program, args, env) : openLink(link));
+    return;
+  }
   const flatpak = install.kind === 'flatpak';
   const command = await findCommand([flatpak ? 'flatpak' : 'heroic'], env.PATH);
   if (!command) {

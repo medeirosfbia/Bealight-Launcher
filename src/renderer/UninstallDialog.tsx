@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from './errors';
 
 export interface UninstallOptions {
-  winePrefix: string;
+  winePrefix: string | null;
   prefixState: 'removable' | 'shared' | 'missing';
 }
 
@@ -85,8 +85,12 @@ export function UninstallDialog({ game, onClose, onUninstall }: Props) {
             onChange={(event) => setRemoveSettings(event.target.checked)}
           />
           <span>
-            Apagar as configurações e o log deste jogo
-            <small>Esquece o prefixo e a versão do Proton escolhidos.</small>
+            {window.biblioteca?.usesWine
+              ? 'Apagar as configurações e o log deste jogo'
+              : 'Apagar o log deste jogo'}
+            {window.biblioteca?.usesWine && (
+              <small>Esquece o prefixo e a versão do Proton escolhidos.</small>
+            )}
           </span>
         </label>
       )}

@@ -148,7 +148,11 @@ function getSharedPrefix(home) {
   return path.join(home, 'Games', 'Prefixes', 'Compartilhado');
 }
 
-async function getInstallOptions(database, home, game) {
+async function getInstallOptions(database, home, game, platform = process.platform) {
+  if (platform !== 'linux') {
+    // Fora do Linux o jogo roda direto no sistema, sem Wine.
+    return { installDirectory: getInstallDirectory(database, home), usesWine: false };
+  }
   const saved = database
     .prepare('SELECT wine_prefix, proton_path FROM epic_game_settings WHERE game_id = ?')
     .get(game.id);
@@ -159,6 +163,7 @@ async function getInstallOptions(database, home, game) {
   const defaultPrefix = getDefaultPrefix(home, game);
   return {
     installDirectory: getInstallDirectory(database, home),
+    usesWine: true,
     winePrefix: saved?.wine_prefix ?? defaultPrefix,
     defaultPrefix,
     sharedPrefix: getSharedPrefix(home),
@@ -168,7 +173,10 @@ async function getInstallOptions(database, home, game) {
   };
 }
 
-async function saveGameSettings(database, home, game, input) {
+async function saveGameSettings(database, home, game, input, platform = process.platform) {
+  if (platform !== 'linux') {
+    return;
+  }
   const winePrefix = assertDirectoryPath(input?.winePrefix);
   const protonPath = input?.protonPath;
   if (

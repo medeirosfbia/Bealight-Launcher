@@ -17,11 +17,20 @@ const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
 const { execFile } = require('node:child_process');
 const { describeInstallFailure, parseInstallPercent } = require('./install-output');
+const { killWindowsProcesses } = require('./processes');
 const { assertSecureStorage } = require('../secure-storage');
 
 const execFileAsync = promisify(execFile);
 const TMPFS_MAGIC = 0x01021994;
 const CANCEL_TIMEOUT_MS = 30000;
+// No Windows, o antivírus pode segurar um arquivo recém-criado por um instante.
+const REMOVE_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };
+
+// O login ocorre na janela do app. Este comando precisa existir e terminar com sucesso:
+// se falhar, o Legendary abre o navegador do sistema.
+function getSilentBrowser(platform) {
+  return platform === 'win32' ? 'cmd.exe /d /c rem %s' : '/bin/true';
+}
 
 function validateUserData(data) {
   if (
@@ -59,8 +68,11 @@ class LegendarySession {
   }
 
   async getRuntimeDirectory() {
+    if (this.platform === 'win32') {
+      return this.getWindowsRuntimeDirectory();
+    }
     if (this.platform !== 'linux' || typeof process.getuid !== 'function') {
-      throw new Error('A autenticação Epic está habilitada inicialmente apenas no Linux.');
+      throw new Error('A autenticação Epic está habilitada apenas no Linux e no Windows.');
     }
 
     const uid = process.getuid();
@@ -106,13 +118,37 @@ class LegendarySession {
     return applicationDirectory;
   }
 
+  // O Windows não oferece uma pasta em RAM. Esta fica nos dados locais do usuário, que
+  // outras contas comuns do computador não leem, e é esvaziada a cada operação.
+  async getWindowsRuntimeDirectory() {
+    const localData = process.env.LOCALAPPDATA;
+    if (!localData || !path.isAbsolute(localData)) {
+      throw new Error('Não foi encontrada a pasta de dados locais do Windows.');
+    }
+    const directory = path.join(localData, 'Bealight', 'epic-session');
+    await mkdir(directory, { recursive: true });
+    this.runtimeDirectory = directory;
+    return directory;
+  }
+
+  // Ao contrário da RAM, o disco guarda o que sobrou se o app fechou no meio de algo.
+  async clearLeftovers() {
+    if (this.platform !== 'win32') {
+      return;
+    }
+    const directory = await this.getWindowsRuntimeDirectory();
+    for (const name of await readdir(directory)) {
+      await rm(path.join(directory, name), REMOVE_OPTIONS);
+    }
+  }
+
   async prepareProfile({ restoreCredentials }) {
     await this.assertSecureStorage();
     const runtimeDirectory = await this.getRuntimeDirectory();
     const entries = await readdir(runtimeDirectory, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isDirectory() && entry.name.startsWith('session-')) {
-        await rm(path.join(runtimeDirectory, entry.name), { recursive: true, force: true });
+        await rm(path.join(runtimeDirectory, entry.name), REMOVE_OPTIONS);
       }
     }
 
@@ -227,7 +263,7 @@ class LegendarySession {
 
   async cleanupProfile(profilePath) {
     if (profilePath) {
-      await rm(profilePath, { recursive: true, force: true });
+      await rm(profilePath, REMOVE_OPTIONS);
     }
   }
 
@@ -256,9 +292,7 @@ class LegendarySession {
       const child = spawn(binaryPath, ['auth', '--disable-webview'], {
         env: {
           ...process.env,
-          // O login ocorre na janela do app. O comando precisa terminar com
-          // sucesso: se falhar, o Legendary tenta o navegador do sistema.
-          BROWSER: '/bin/true',
+          BROWSER: getSilentBrowser(this.platform),
           LEGENDARY_CONFIG_PATH: profilePath,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -379,7 +413,7 @@ class LegendarySession {
       }
       login.abortController.abort();
       if (login.child.exitCode === null) {
-        login.child.kill();
+        await this.killChild(login.child);
         await login.exitPromise;
       }
       throw error;
@@ -400,7 +434,7 @@ class LegendarySession {
       this.loginError = null;
       login.cancelled = true;
       login.abortController.abort();
-      login.child.kill();
+      await this.killChild(login.child);
       await this.loginCompletion.catch(() => {});
       return;
     }
@@ -408,10 +442,20 @@ class LegendarySession {
     this.loginError = null;
     login.cancelled = true;
     login.abortController.abort();
-    login.child.kill();
+    await this.killChild(login.child);
     await login.exitPromise;
     await this.cleanupProfile(login.profilePath);
     this.busy = false;
+  }
+
+  // No Windows, o Legendary roda em um processo filho do que foi aberto. Encerrar só o
+  // primeiro deixaria o outro trabalhando e segurando os arquivos.
+  async killChild(child) {
+    if (this.platform !== 'win32') {
+      child.kill();
+    } else if (child.pid && child.exitCode === null) {
+      await killWindowsProcesses([child.pid], { force: true });
+    }
   }
 
   async run(args) {
@@ -628,6 +672,13 @@ class LegendarySession {
     if (!child?.pid || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
+    if (this.platform === 'win32') {
+      // O Windows não tem um Ctrl+C para enviar; o Legendary retoma pelo que já baixou.
+      void this.killChild(child).catch((error) =>
+        console.error('Não foi possível interromper o Legendary.', error),
+      );
+      return;
+    }
     if (!ownsProcessGroup) {
       child.kill(signal);
       return;
@@ -685,4 +736,5 @@ class LegendarySession {
 
 module.exports = {
   LegendarySession,
+  getSilentBrowser,
 };

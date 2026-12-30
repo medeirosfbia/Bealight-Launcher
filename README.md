@@ -16,6 +16,21 @@ app com o nome antigo continua em `~/.config/Biblioteca Unificada`: o Electron u
 nome do app na chave que cifra a sessão Epic, e trocá-lo faria a pessoa perder o login.
 Os arquivos JSON originais não são modificados pela aplicação.
 
+## Windows
+
+O suporte ao Windows é experimental: ainda falta testar em um computador de verdade.
+
+- Desenvolvimento: `npm install` e `npm start`, como no Linux. Os dados ficam em
+  `%APPDATA%\Bealight`.
+- Instalador: `npm run make`, no próprio Windows, ou o arquivo `bealight-windows` que o GitHub
+  Actions gera a cada envio à `main` (`.github/workflows/windows.yml`). Ele não é assinado, então
+  o Windows mostra um aviso do SmartScreen ao abrir.
+- Os jogos da Epic abrem direto, sem Wine. O app os reconhece pelos programas abertos de dentro
+  da pasta do jogo, porque muitos começam por um iniciador que fecha em seguida.
+- A Steam é encontrada pelo registro do Windows, e o Heroic, em `%APPDATA%\heroic`.
+- Ainda não há Game Pass nem detecção dos jogos instalados pelo programa da Epic. Jogos que
+  exigem permissão de administrador não abrem.
+
 ## Testes
 
 ```bash
@@ -38,8 +53,10 @@ npm run typecheck
   passar pelo renderer ou aparecer para cópia.
 - A chave da Steam segue a mesma regra: cifrada com `safeStorage`, enviada só à Steam e
   nunca devolvida ao renderer.
-- O `user.json` necessário ao Legendary existe somente em um diretório tmpfs
-  privado durante operações; ele é removido ao concluir ou cancelar.
+- O `user.json` necessário ao Legendary existe só durante as operações e é removido ao
+  concluir ou cancelar. No Linux, ele fica em um diretório tmpfs privado, em RAM. O Windows não
+  tem um equivalente: o arquivo passa pelo disco, em `%LOCALAPPDATA%\Bealight\epic-session`, e
+  o que sobrar de um fechamento inesperado é apagado quando o app abre.
 
 ## Navegação da biblioteca
 
@@ -207,6 +224,8 @@ tamanhos da escala. A fonte Hanken Grotesk (licença OFL-1.1) vem no app.
 - A opção “Desconectar neste dispositivo” remove somente a credencial local
   cifrada para permitir testar novamente o login; jogos sincronizados e
   histórico local são preservados.
+- O app ainda não sincroniza os saves com a nuvem da Epic. Eles ficam só no computador, e
+  remover o prefixo do Wine ao desinstalar apaga os que estiverem nele.
 - O cache existente do Heroic pode ser uma fonte de importação pontual, mas
   não é uma dependência de execução.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o
@@ -223,8 +242,8 @@ distribuição, é preciso concluir estes itens:
 - [ ] Resolver o armazenamento dos tokens, que o Legendary grava em texto puro no
   `user.json`. Hoje o app cifra a credencial persistente com `safeStorage`, mas
   o `user.json` ainda existe em texto puro, em tmpfs privado, durante as
-  operações. Falta decidir se essa proteção é suficiente. Esse mecanismo só
-  funciona no Linux.
+  operações. No Windows ele passa pelo disco. Falta decidir se essa proteção é
+  suficiente.
 - [ ] Revisar o [EULA da Epic Games Store](https://legal.epicgames.com/store/eula).
 
 ## Licenças e avisos

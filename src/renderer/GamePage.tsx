@@ -206,14 +206,16 @@ export function GamePage(props: Props) {
               installed &&
               !game.installed_by && (
                 <>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={action !== null}
-                    onClick={() => onDialog({ kind: 'settings', game })}
-                  >
-                    Opções do Wine
-                  </button>
+                  {window.biblioteca?.usesWine && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={action !== null}
+                      onClick={() => onDialog({ kind: 'settings', game })}
+                    >
+                      Opções do Wine
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="secondary-button"

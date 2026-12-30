@@ -208,6 +208,7 @@ export type StoreAction = 'back' | 'forward' | 'reload' | 'home' | 'browser';
 declare global {
   interface Window {
     biblioteca?: {
+      usesWine: boolean;
       getStatus: (featured: Featured) => Promise<LibraryStatus>;
       listGames: (filter: Partial<LibraryFilter>) => Promise<Game[]>;
       setFavorite: (gameId: number, favorite: boolean) => Promise<void>;

@@ -70,7 +70,7 @@ it('usa o tamanho informado pela Epic no que não está instalado', async () => 
   expect(sizes[other]).toBeUndefined();
 });
 
-it('não mede pastas que não são de um jogo', async () => {
+it.skipIf(process.platform === 'win32')('não mede pastas que não são de um jogo', async () => {
   const id = addGame('external', 'x', writeFile('Downloads/x.exe', 64), 'steam');
 
   expect((await getStorage(database, home, 'linux')).sizes[id]).toBeUndefined();

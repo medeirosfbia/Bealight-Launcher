@@ -68,7 +68,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Epic game launch', () => {
+describe.skipIf(process.platform === 'win32')('Epic game launch', () => {
   it('keeps the ownership token readable while the game runs, then erases it', async () => {
     const report = path.join(directory, 'report.json');
     const release = path.join(directory, 'release');

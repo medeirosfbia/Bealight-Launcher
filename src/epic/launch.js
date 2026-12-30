@@ -68,8 +68,8 @@ async function startGame(launch, env, runtimeDirectory, monitor, run, fakeLaunch
     ...env,
     ...params.environment,
   });
-  // Se o app fechar antes do jogo, a pasta fica até o fim da sessão do sistema:
-  // ela está em RAM e só pode ser lida pelo próprio usuário.
+  // Se o app fechar antes do jogo, a pasta fica até o fim da sessão do sistema: no Linux
+  // ela está em RAM; no Windows, é apagada quando o app abrir de novo.
   const cleanup = async () => {
     if (tokenDirectory) {
       await rm(tokenDirectory, { recursive: true, force: true });
@@ -84,13 +84,15 @@ async function startGame(launch, env, runtimeDirectory, monitor, run, fakeLaunch
       eglParameters = eglParameters.map((value) =>
         value.startsWith(OWNERSHIP_ARGUMENT) ? `${OWNERSHIP_ARGUMENT}${tokenPath}` : value,
       );
-      // O contêiner do Proton não enxerga essa pasta sem autorização explícita.
-      gameEnv.PRESSURE_VESSEL_FILESYSTEMS_RO = [
-        gameEnv.PRESSURE_VESSEL_FILESYSTEMS_RO,
-        tokenDirectory,
-      ]
-        .filter(Boolean)
-        .join(':');
+      if (monitor.platform === 'linux') {
+        // O contêiner do Proton não enxerga essa pasta sem autorização explícita.
+        gameEnv.PRESSURE_VESSEL_FILESYSTEMS_RO = [
+          gameEnv.PRESSURE_VESSEL_FILESYSTEMS_RO,
+          tokenDirectory,
+        ]
+          .filter(Boolean)
+          .join(':');
+      }
     }
 
     const gameArguments = [
@@ -131,7 +133,14 @@ async function startGame(launch, env, runtimeDirectory, monitor, run, fakeLaunch
   } catch (error) {
     await cleanup();
     console.error('Não foi possível abrir o jogo.', error);
-    throw new Error('Não foi possível abrir o jogo.', { cause: error });
+    // O Windows recusa assim um programa que exige permissão de administrador.
+    const needsAdministrator = monitor.platform === 'win32' && error.code === 'EACCES';
+    throw new Error(
+      needsAdministrator
+        ? 'O Windows não deixou abrir o jogo: ele pede permissão de administrador, que o Bealight não tem.'
+        : 'Não foi possível abrir o jogo.',
+      { cause: error },
+    );
   }
 }
 

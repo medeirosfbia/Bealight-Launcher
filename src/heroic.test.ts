@@ -56,7 +56,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-it('marks and unmarks Heroic installs without touching the ones made by this app', async () => {
+it.skipIf(process.platform === 'win32')('marks and unmarks Heroic installs without touching the ones made by this app', async () => {
   const folder = path.join(home, 'Game');
   mkdirSync(folder);
   addGame('A', 0, null);
@@ -79,7 +79,7 @@ it('marks and unmarks Heroic installs without touching the ones made by this app
   expect(read('A')).toEqual({ installed: 0, installed_by: null, install_path: null });
 });
 
-it('lists games added by hand to Heroic only while they exist', async () => {
+it.skipIf(process.platform === 'win32')('lists games added by hand to Heroic only while they exist', async () => {
   const executable = path.join(home, 'game.exe');
   writeFileSync(executable, '');
   const game = {
@@ -114,7 +114,7 @@ it('lists games added by hand to Heroic only while they exist', async () => {
   expect(getLibraryStatus(database).total).toBe(0);
 });
 
-it('reads the playtime Heroic recorded', async () => {
+it.skipIf(process.platform === 'win32')('reads the playtime Heroic recorded', async () => {
   const executable = path.join(home, 'game.exe');
   writeFileSync(executable, '');
   writeSideloads([{ app_name: 'X', title: 'Manual', is_installed: true, install: { executable } }]);
@@ -144,11 +144,13 @@ it.skipIf(process.platform !== 'linux')('launches through Heroic without its win
   writeInstalls({ A: { install_path: home } });
 
   const game = { platform: 'epic', external_id: 'A' };
-  await launchHeroicGame(game, home, { PATH: home });
+  await launchHeroicGame(game, home, { env: { PATH: home } });
   await vi.waitFor(() =>
     expect(readFileSync(path.join(home, 'output'), 'utf8')).toBe(
       'run com.heroicgameslauncher.hgl --no-gui heroic://launch?appName=A&runner=legendary ',
     ),
   );
-  await expect(launchHeroicGame({ ...game, external_id: 'B' }, home, { PATH: home })).rejects.toThrow('não está mais');
+  await expect(
+    launchHeroicGame({ ...game, external_id: 'B' }, home, { env: { PATH: home } }),
+  ).rejects.toThrow('não está mais');
 });

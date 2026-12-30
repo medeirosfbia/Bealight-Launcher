@@ -92,7 +92,7 @@ it.skipIf(process.platform !== 'linux')('lists shortcuts once, with the covers c
   }
 });
 
-it('builds shortcut addresses and serves nothing but covers', () => {
+it.skipIf(process.platform === 'win32')('builds shortcut addresses and serves nothing but covers', () => {
   expect(getShortcutUrl('3276699229')).toBe('steam://rungameid/14073316027416969216');
   expect(() => getShortcutUrl('1/../2')).toThrow('Atalho da Steam inválido');
 

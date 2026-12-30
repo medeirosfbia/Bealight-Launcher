@@ -82,11 +82,15 @@ function getManageItems(game: Game, { actions, onDialog }: Props): MenuItem[] {
   }
   const disabled = actions.action !== null || actions.getRunState(game.id) !== null;
   return [
-    {
-      label: 'Opções do Wine',
-      disabled,
-      onSelect: () => onDialog({ kind: 'settings', game }),
-    },
+    ...(window.biblioteca?.usesWine
+      ? [
+          {
+            label: 'Opções do Wine',
+            disabled,
+            onSelect: () => onDialog({ kind: 'settings', game }),
+          },
+        ]
+      : []),
     {
       label: 'Desinstalar',
       disabled,

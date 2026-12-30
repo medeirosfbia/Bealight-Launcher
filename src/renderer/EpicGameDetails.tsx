@@ -163,7 +163,9 @@ export function EpicGameDetails({
     ['Distribuidora', details?.publisher],
     ['Gêneros', details?.tags.map(formatTag).join(', ')],
     ['Conquistas', details?.achievements?.toLocaleString('pt-BR')],
-    ['Salvamento na nuvem', details && (details.cloudSaves ? 'Compatível' : 'Não informado')],
+    ['Salvamento na nuvem', details && (details.cloudSaves
+      ? 'O jogo tem, mas o Bealight ainda não envia os saves'
+      : 'Não informado')],
     ['Jogar offline', details && details.offline !== null
       ? details.offline ? 'Sim' : 'Não'
       : null],

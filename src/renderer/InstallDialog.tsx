@@ -14,6 +14,8 @@ export interface InstallChoice extends WineSettings {
 }
 
 export interface InstallOptions extends InstallChoice {
+  // Sem o Wine, os campos dele não vêm preenchidos.
+  usesWine: boolean;
   defaultPrefix: string;
   sharedPrefix: string;
   protonVersions: Array<{ path: string; name: string }>;
@@ -152,7 +154,7 @@ export function InstallDialog({ mode, game, onClose, onInstall }: Props) {
   const remaining = disk && size ? disk.free - size.diskSize : null;
   const usesSharedPrefix = Boolean(options && choice?.winePrefix === options.sharedPrefix);
 
-  const wineFields = options && choice && (
+  const wineFields = options?.usesWine && choice && (
     <div className="wine-options">
       <label className="checkbox-field">
         <input
@@ -246,7 +248,7 @@ export function InstallDialog({ mode, game, onClose, onInstall }: Props) {
           )}
         </div>
       )}
-      {options && !options.umuAvailable && (
+      {options?.usesWine && !options.umuAvailable && (
         <p className="notice warning" role="status">
           O umu-launcher não foi encontrado. O jogo pode ser instalado, mas só
           abrirá depois que você instalar o umu-run.

@@ -8,6 +8,7 @@ const {
   safeStorage,
   shell,
 } = require('electron');
+const startedByInstaller = require('electron-squirrel-startup');
 const { randomUUID } = require('node:crypto');
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
@@ -381,7 +382,9 @@ function registerIpcHandlers(userDataPath) {
     if (!game) {
       throw new Error('Este jogo não está instalado pelo Heroic.');
     }
-    await launchHeroicGame(game, app.getPath('home'));
+    await launchHeroicGame(game, app.getPath('home'), {
+      openLink: (link) => shell.openExternal(link),
+    });
     recordLaunch(game.id);
   });
   ipcMain.handle('epic:launchGame', async (_event, gameId) => {
@@ -634,7 +637,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: COVER_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
-if (app.requestSingleInstanceLock()) {
+// O instalador do Windows abre o app só para criar ou remover os atalhos.
+if (!startedByInstaller && app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     const userDataPath = app.getPath('userData');
     database = openDatabase(path.join(userDataPath, 'biblioteca.db'));
@@ -643,6 +647,9 @@ if (app.requestSingleInstanceLock()) {
       safeStorage,
       getBinaryPath: async () => (await ensureLegendary(userDataPath)).path,
     });
+    await epicSession.clearLeftovers().catch((error) =>
+      console.error('Não foi possível limpar a sessão Epic anterior.', error),
+    );
     gameMonitor = new GameMonitor(userDataPath);
     gameMonitor.on('change', (run) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -693,6 +700,6 @@ if (app.requestSingleInstanceLock()) {
       app.quit();
     }
   });
-} else {
+} else if (!startedByInstaller) {
   app.quit();
 }

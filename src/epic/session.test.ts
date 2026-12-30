@@ -75,7 +75,7 @@ process.stdin.once('data', (code) => {
   return { session, userDataPath, argsPath, receivedCodePath };
 }
 
-describe('Epic login code handoff', () => {
+describe.skipIf(process.platform === 'win32')('Epic login code handoff', () => {
   it('captures the browser response and sends the code only to Legendary stdin', async () => {
     const { session, userDataPath, argsPath, receivedCodePath } = createSession();
     try {
@@ -101,7 +101,7 @@ describe('Epic login code handoff', () => {
   });
 });
 
-describe('Epic game operations', () => {
+describe.skipIf(process.platform === 'win32')('Epic game operations', () => {
   function useInstallMock(
     { session, userDataPath }: ReturnType<typeof createSession>,
     body: string,

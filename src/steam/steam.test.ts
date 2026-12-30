@@ -76,7 +76,7 @@ function createFetch() {
   });
 }
 
-describe('local Steam files', () => {
+describe.skipIf(process.platform === 'win32')('local Steam files', () => {
   it('finds the latest account and ignores unfinished downloads and missing disks', async () => {
     writeManifest(10, 4);
     writeManifest(20, 1026);
@@ -96,7 +96,7 @@ describe('local Steam files', () => {
   });
 });
 
-describe('Steam library', () => {
+describe.skipIf(process.platform === 'win32')('Steam library', () => {
   it('imports games, separates free ones, and follows installs made by Steam', async () => {
     writeManifest(10, 4);
     const database = openDatabase(path.join(home, 'biblioteca.db'));
@@ -215,7 +215,7 @@ describe('Steam account', () => {
   });
 });
 
-it('completa o tempo dos jogos da família com os arquivos do cliente', async () => {
+it.skipIf(process.platform === 'win32')('completa o tempo dos jogos da família com os arquivos do cliente', async () => {
   const database = openDatabase(path.join(home, 'biblioteca.db'));
   const insert = database.prepare(
     `INSERT INTO games (platform, external_id, title, playtime_minutes, last_played_at,

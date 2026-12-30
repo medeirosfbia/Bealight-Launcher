@@ -16,9 +16,29 @@ function isInside(parent, target) {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
+function isWindowsGameDirectory(directory, home) {
+  const { dirname, relative, isAbsolute } = path.win32;
+  const contains = (parent, target) => {
+    const steps = relative(parent, target);
+    return steps === '' || (!steps.startsWith('..') && !isAbsolute(steps));
+  };
+  const isProgramFolder = /^[a-z]:\\Program Files(?: \(x86\))?$/i.test(directory);
+  const isWindows = contains(process.env.SystemRoot || 'C:\\Windows', directory);
+  return !(
+    contains(directory, home) ||
+    dirname(directory).toLowerCase() === home.toLowerCase() ||
+    dirname(directory) === directory ||
+    isProgramFolder ||
+    isWindows
+  );
+}
+
 // Um atalho pode apontar para um programa solto em /usr/bin ou em Downloads: a pasta dele
 // não é do jogo, então o tamanho dela não diria nada.
-function isGameDirectory(directory, home) {
+function isGameDirectory(directory, home, platform = process.platform) {
+  if (platform === 'win32') {
+    return isWindowsGameDirectory(directory, home);
+  }
   if (isInside(home, directory)) {
     return (
       directory !== home &&
