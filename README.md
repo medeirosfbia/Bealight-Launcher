@@ -31,14 +31,18 @@ npm run typecheck
 - Comandos não são recebidos como shell arbitrário.
 - A sessão Epic é cifrada com `safeStorage`; o login exige backend seguro do
   sistema operacional. No Linux, o app recusa o backend `basic_text`.
+- O login ocorre em uma janela isolada e temporária; o código de autorização
+  é capturado no processo principal e enviado diretamente ao Legendary, sem
+  passar pelo renderer ou aparecer para cópia.
 - O `user.json` necessário ao Legendary existe somente em um diretório tmpfs
   privado durante operações; ele é removido ao concluir ou cancelar.
 
 ## Navegação da biblioteca
 
 A barra lateral filtra a coleção por plataforma, tipo de acesso, instalação e
-favoritos. A pesquisa e os filtros consultam SQLite por IPC; a biblioteca só
-mostrará jogos depois que os catálogos forem importados.
+favoritos. A pesquisa e os filtros consultam SQLite por IPC. A seção Epic
+sincroniza automaticamente ao conectar a conta ou na primeira abertura sem
+histórico; também oferece atualização manual.
 
 ## Investigação da integração Epic
 
@@ -53,14 +57,19 @@ mostrará jogos depois que os catálogos forem importados.
 - Legendary é GPL-3.0-or-later. O app baixa o binário oficial por usuário,
   valida o SHA-256 publicado na API de releases e o executa como backend
   independente do Heroic.
-- Em Configurações, instale/verifique o Legendary, conecte a conta Epic pelo
-  navegador e cole o código de autorização; depois, sincronize a biblioteca.
-  Os jogos importados são gravados no SQLite e falhas de sincronização não
-  removem dados previamente importados.
+- Em Configurações, instale/verifique o Legendary e conecte a conta na janela
+  de login integrada. O app detecta o fim da autenticação e sincroniza a
+  biblioteca automaticamente, sem pedir para copiar códigos. Também é possível
+  atualizar a seção Epic manualmente. Os jogos são gravados no SQLite e falhas
+  de sincronização não removem dados previamente importados.
 - A API da Epic usada pelo Legendary não é uma API pública geral documentada
   para bibliotecas; alterações do serviço podem interromper login ou sync. A
-  sincronização atual lista jogos e estado de instalação; instalação e
-  inicialização de jogos ainda não estão disponíveis na interface.
+  página de cada jogo Epic permite instalar, acompanhar o progresso, cancelar
+  a instalação e iniciar jogos já instalados. A integração Steam ainda não
+  executa instalações ou inicializações.
+- A opção “Desconectar neste dispositivo” remove somente a credencial local
+  cifrada para permitir testar novamente o login; jogos sincronizados e
+  histórico local são preservados.
 - O cache existente do Heroic pode ser uma fonte de importação pontual, mas
   não é uma dependência de execução.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o

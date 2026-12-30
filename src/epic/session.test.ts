@@ -1,12 +1,11 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { extractAuthorizationCode, LegendarySession } = require('./session.js') as {
-  extractAuthorizationCode: (input: string) => string;
+const { LegendarySession } = require('./session.js') as {
   LegendarySession: new (options: {
     userDataPath: string;
     safeStorage: object;
@@ -14,62 +13,142 @@ const { extractAuthorizationCode, LegendarySession } = require('./session.js') a
   }) => {
     assertSecureStorage: () => Promise<void>;
     prepareProfile: (options: { restoreCredentials: boolean }) => Promise<string>;
-    beginLogin: (openExternal: (url: string) => Promise<void>) => Promise<unknown>;
-    runCommands: (commands: string[][]) => Promise<string[]>;
-    busy: boolean;
+    storeCredentialsFromProfile: (profile: string) => Promise<boolean>;
+    persistNonSecretCache: (profile: string) => Promise<void>;
+    runGameCommand: (
+      args: string[],
+      reportProgress: (progress: { percent: number }) => void,
+    ) => Promise<{ cancelled: boolean }>;
+    disconnect: () => Promise<void>;
+    getBinaryPath: () => Promise<string>;
+    storageDirectory: string;
+    cacheDirectory: string;
+    credentialsPath: string;
+    beginLogin: (
+      openAuthorizationWindow: (signal: AbortSignal) => Promise<string>,
+    ) => Promise<{ loginStarted: boolean }>;
+    getStatus: () => Promise<{
+      connected: boolean;
+      loginInProgress: boolean;
+      loginError: string | null;
+    }>;
+    loginCompletion: Promise<{ connected: boolean }> | null;
   };
 };
 
-describe('Epic authorization code handling', () => {
-  it('accepts a raw code or the JSON response copied from Epic', () => {
-    expect(extractAuthorizationCode('  sample-code  ')).toBe('sample-code');
-    expect(extractAuthorizationCode('{"authorizationCode":"sample-code"}')).toBe(
-      'sample-code',
-    );
-  });
+function createSession() {
+  const userDataPath = mkdtempSync(path.join(tmpdir(), 'biblioteca-epic-login-'));
+  const profilePath = path.join(userDataPath, 'profile');
+  const binaryPath = path.join(userDataPath, 'legendary-mock');
+  const argsPath = path.join(userDataPath, 'arguments.json');
+  const receivedCodePath = path.join(userDataPath, 'received-code.txt');
+  mkdirSync(profilePath);
+  writeFileSync(
+    binaryPath,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+fs.writeFileSync(process.env.EPIC_LOGIN_TEST_ARGS, JSON.stringify(process.argv.slice(2)));
+process.stdout.write('Please enter authorizationCode: ');
+process.stdin.once('data', (code) => {
+  fs.writeFileSync(process.env.EPIC_LOGIN_TEST_CODE, code);
+  fs.writeFileSync(path.join(process.env.LEGENDARY_CONFIG_PATH, 'user.json'), JSON.stringify({ refresh_token: 'test-session' }));
+});
+`,
+    { mode: 0o700 },
+  );
+  chmodSync(binaryPath, 0o700);
 
-  it('rejects malformed, empty, multiline, and oversized values', () => {
-    expect(() => extractAuthorizationCode('{"invalid":true}')).toThrow(
-      'código de autorização da Epic é inválido',
-    );
-    expect(() => extractAuthorizationCode('{invalid')).toThrow(
-      'JSON válido da Epic',
-    );
-    expect(() => extractAuthorizationCode('code\nother')).toThrow(
-      'código de autorização da Epic é inválido',
-    );
-    expect(() => extractAuthorizationCode('a'.repeat(4097))).toThrow(
-      'código de autorização da Epic é inválido',
-    );
+  const session = new LegendarySession({
+    userDataPath,
+    safeStorage: {},
+    getBinaryPath: async () => binaryPath,
+  });
+  session.assertSecureStorage = async () => {};
+  session.prepareProfile = async () => profilePath;
+  session.storeCredentialsFromProfile = async () => true;
+  session.persistNonSecretCache = async () => {};
+  process.env.EPIC_LOGIN_TEST_ARGS = argsPath;
+  process.env.EPIC_LOGIN_TEST_CODE = receivedCodePath;
+  return { session, userDataPath, argsPath, receivedCodePath };
+}
+
+describe('Epic login code handoff', () => {
+  it('captures the browser response and sends the code only to Legendary stdin', async () => {
+    const { session, userDataPath, argsPath, receivedCodePath } = createSession();
+    try {
+      const requestAuthorizationCode = async () => 'internal-test-code';
+      await expect(session.beginLogin(requestAuthorizationCode)).resolves.toEqual({
+        loginStarted: true,
+      });
+      const completion = session.loginCompletion;
+      expect(completion).not.toBeNull();
+      await expect(completion).resolves.toEqual({ connected: true });
+      expect(JSON.parse(readFileSync(argsPath, 'utf8'))).toEqual([
+        'auth',
+        '--disable-webview',
+      ]);
+      expect(readFileSync(receivedCodePath, 'utf8')).toBe('internal-test-code\n');
+    } finally {
+      delete process.env.EPIC_LOGIN_TEST_ARGS;
+      delete process.env.EPIC_LOGIN_TEST_CODE;
+      rmSync(userDataPath, { recursive: true, force: true });
+    }
   });
 });
 
-describe('Epic session operation lifecycle', () => {
-  it('prevents overlapping operations and cleans up when Legendary cannot start', async () => {
-    const userDataPath = mkdtempSync(path.join(tmpdir(), 'biblioteca-epic-session-'));
-    const profilePath = path.join(userDataPath, 'profile');
-    mkdirSync(profilePath);
+describe('Epic game operations', () => {
+  it('runs installation without prompts and forwards download progress', async () => {
+    const { session, userDataPath } = createSession();
+    const gameBinaryPath = path.join(userDataPath, 'legendary-game-mock');
+    const argsPath = path.join(userDataPath, 'game-arguments.json');
+    writeFileSync(
+      gameBinaryPath,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.writeFileSync(process.env.EPIC_GAME_TEST_ARGS, JSON.stringify(process.argv.slice(2)));
+process.stdout.write('Downloading 42.5%\\\\n');
+`,
+      { mode: 0o700 },
+    );
+    chmodSync(gameBinaryPath, 0o700);
+    session.getBinaryPath = async () => gameBinaryPath;
+    process.env.EPIC_GAME_TEST_ARGS = argsPath;
+    const progress: Array<{ percent: number }> = [];
+
     try {
-      const session = new LegendarySession({
-        userDataPath,
-        safeStorage: {},
-        getBinaryPath: async () => path.join(userDataPath, 'missing-legendary'),
-      });
-      let releaseSecureStorage!: () => void;
-      session.assertSecureStorage = () =>
-        new Promise<void>((resolve) => {
-          releaseSecureStorage = resolve;
-        });
-      session.prepareProfile = async () => profilePath;
+      await expect(
+        session.runGameCommand(
+          ['install', 'test-game', '--skip-sdl', '--skip-dlcs'],
+          (value) => progress.push(value),
+        ),
+      ).resolves.toEqual({ cancelled: false });
+      expect(JSON.parse(readFileSync(argsPath, 'utf8'))).toEqual([
+        'install',
+        'test-game',
+        '--skip-sdl',
+        '--skip-dlcs',
+      ]);
+      expect(progress).toEqual([{ percent: 42.5 }]);
+    } finally {
+      delete process.env.EPIC_GAME_TEST_ARGS;
+      rmSync(userDataPath, { recursive: true, force: true });
+    }
+  });
 
-      const login = session.beginLogin(async () => {});
-      await expect(session.runCommands([])).rejects.toThrow(
-        'Outra operação Epic já está em andamento.',
+  it('disconnects credentials without deleting the local library cache', async () => {
+    const { session, userDataPath } = createSession();
+    mkdirSync(session.storageDirectory, { recursive: true });
+    mkdirSync(session.cacheDirectory, { recursive: true });
+    writeFileSync(session.credentialsPath, 'encrypted-credentials');
+    writeFileSync(path.join(session.cacheDirectory, 'catalog.json'), 'local-catalog');
+
+    try {
+      await session.disconnect();
+      expect(() => readFileSync(session.credentialsPath)).toThrow();
+      expect(readFileSync(path.join(session.cacheDirectory, 'catalog.json'), 'utf8')).toBe(
+        'local-catalog',
       );
-
-      releaseSecureStorage();
-      await expect(login).rejects.toThrow('Não foi possível iniciar o Legendary.');
-      expect(session.busy).toBe(false);
     } finally {
       rmSync(userDataPath, { recursive: true, force: true });
     }

@@ -12,6 +12,7 @@ const { mapEpicLibrary, syncEpicLibrary } = require('./library.js') as {
     title: string;
     developer: string | null;
     coverUrl: string | null;
+    description: string | null;
     isDlc: boolean;
     installed: number;
     installPath: string | null;
@@ -45,7 +46,11 @@ describe('Epic library mapping', () => {
           app_title: 'Main game',
           metadata: {
             developer: 'Studio',
-            keyImages: [{ type: 'DieselGameBox', url: 'https://example.test/cover.jpg' }],
+            description: 'Game description',
+            keyImages: [
+              { type: 'DieselGameBox', url: 'https://example.test/low-res.jpg' },
+              { type: 'OfferImageWide', url: 'https://example.test/high-res.jpg' },
+            ],
           },
           dlcs: [{ app_name: 'addon', app_title: 'Addon' }],
         },
@@ -58,7 +63,8 @@ describe('Epic library mapping', () => {
         externalId: 'main-game',
         title: 'Main game',
         developer: 'Studio',
-        coverUrl: 'https://example.test/cover.jpg',
+        coverUrl: 'https://example.test/high-res.jpg',
+        description: 'Game description',
         isDlc: false,
         installed: 1,
         installPath: '/games/main',
@@ -68,6 +74,7 @@ describe('Epic library mapping', () => {
         title: 'Addon',
         developer: null,
         coverUrl: null,
+        description: null,
         isDlc: true,
         installed: 0,
         installPath: null,
@@ -84,7 +91,13 @@ describe('Epic library mapping', () => {
             {
               app_name: 'epic-game',
               app_title: 'Epic game',
-              metadata: {},
+              metadata: {
+                description: 'Saved description',
+                keyImages: [
+                  { type: 'DieselGameBox', url: 'https://example.test/small.jpg' },
+                  { type: 'OfferImageWide', url: 'https://example.test/wide.jpg' },
+                ],
+              },
               dlcs: [],
             },
           ]),
@@ -116,6 +129,14 @@ describe('Epic library mapping', () => {
           title: string;
         }>).map((game) => game.title),
       ).toEqual(['Epic game']);
+      expect(
+        database
+          .prepare('SELECT cover_url, description FROM games WHERE platform = ?')
+          .get('epic'),
+      ).toEqual({
+        cover_url: 'https://example.test/wide.jpg',
+        description: 'Saved description',
+      });
       expect(
         (database.prepare('SELECT status FROM sync_runs ORDER BY id').all() as Array<{
           status: string;

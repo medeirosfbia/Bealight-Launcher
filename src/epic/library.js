@@ -19,11 +19,22 @@ function imageUrl(metadata) {
   if (!Array.isArray(metadata?.keyImages)) {
     return null;
   }
-  return (
-    metadata.keyImages.find(
-      (image) => image.type === 'DieselGameBox' && typeof image.url === 'string',
-    )?.url ?? null
-  );
+  const preferredTypes = [
+    'OfferImageWide',
+    'DieselStoreFrontWide',
+    'DieselGameBox',
+    'OfferImageTall',
+    'DieselGameBoxTall',
+  ];
+  for (const type of preferredTypes) {
+    const image = metadata.keyImages.find(
+      (candidate) => candidate?.type === type && typeof candidate.url === 'string',
+    );
+    if (image) {
+      return image.url;
+    }
+  }
+  return metadata.keyImages.find((image) => typeof image?.url === 'string')?.url ?? null;
 }
 
 function mapEpicLibrary(availableGames, installedGames) {
@@ -55,6 +66,7 @@ function mapEpicLibrary(availableGames, installedGames) {
         title: getText(item.app_title) ?? externalId,
         developer: getText(metadata.developer),
         coverUrl: imageUrl(metadata),
+        description: getText(metadata.description),
         isDlc,
         installed: installed ? 1 : 0,
         installPath: getText(installed?.install_path),
@@ -71,12 +83,13 @@ function upsertEpicGames(database, games) {
   );
   const upsertGame = database.prepare(
     `INSERT INTO games (
-      platform, external_id, title, developer, cover_url, is_dlc, installed,
-      install_path, last_seen_at, created_at, updated_at
-    ) VALUES ('epic', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      platform, external_id, title, developer, description, cover_url, is_dlc,
+      installed, install_path, last_seen_at, created_at, updated_at
+    ) VALUES ('epic', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (platform, external_id) DO UPDATE SET
       title = excluded.title,
       developer = COALESCE(excluded.developer, games.developer),
+      description = COALESCE(excluded.description, games.description),
       cover_url = COALESCE(excluded.cover_url, games.cover_url),
       is_dlc = excluded.is_dlc,
       installed = excluded.installed,
@@ -102,6 +115,7 @@ function upsertEpicGames(database, games) {
       game.externalId,
       game.title,
       game.developer,
+      game.description,
       game.coverUrl,
       game.isDlc ? 1 : 0,
       game.installed,

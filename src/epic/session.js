@@ -19,29 +19,6 @@ const { execFile } = require('node:child_process');
 
 const execFileAsync = promisify(execFile);
 const TMPFS_MAGIC = 0x01021994;
-const AUTH_HELPER_URL = 'https://legendary.gl/epiclogin';
-
-function extractAuthorizationCode(input) {
-  if (typeof input !== 'string') {
-    throw new TypeError('Informe o código de autorização retornado pela Epic.');
-  }
-
-  let code = input.trim();
-  if (code.startsWith('{')) {
-    let response;
-    try {
-      response = JSON.parse(code);
-    } catch {
-      throw new TypeError('O conteúdo colado não é um JSON válido da Epic.');
-    }
-    code = response.authorizationCode;
-  }
-
-  if (typeof code !== 'string' || !code.trim() || code.length > 4096 || /[\r\n]/.test(code)) {
-    throw new TypeError('O código de autorização da Epic é inválido.');
-  }
-  return code.trim();
-}
 
 function validateUserData(data) {
   if (
@@ -67,7 +44,10 @@ class LegendarySession {
     this.runtimeDirectory = null;
     this.login = null;
     this.loginCompletion = null;
+    this.loginError = null;
     this.commandOperation = null;
+    this.gameOperation = null;
+    this.activeGameOperation = null;
     this.busy = false;
   }
 
@@ -255,7 +235,10 @@ class LegendarySession {
     }
   }
 
-  async beginLogin(openExternal) {
+  async beginLogin(openAuthorizationWindow) {
+    if (typeof openAuthorizationWindow !== 'function') {
+      throw new TypeError('O fluxo de login seguro não está configurado.');
+    }
     if (this.busy) {
       throw new Error('Outra operação Epic já está em andamento.');
     }
@@ -277,7 +260,7 @@ class LegendarySession {
       const child = spawn(binaryPath, ['auth', '--disable-webview'], {
         env: {
           ...process.env,
-          BROWSER: 'true',
+          BROWSER: '/bin/false',
           LEGENDARY_CONFIG_PATH: profilePath,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -289,11 +272,44 @@ class LegendarySession {
         child.once('error', (error) => resolve({ error }));
         child.once('exit', (code, signal) => resolve({ code, signal }));
       });
+      const spawnPromise = new Promise((resolve, reject) => {
+        child.once('spawn', resolve);
+        child.once('error', reject);
+      });
 
-      this.login = { child, profilePath, exitPromise };
-      await this.waitForAuthorizationPrompt(child, exitPromise);
-      await openExternal(AUTH_HELPER_URL);
-      return { loginUrl: AUTH_HELPER_URL };
+      let resolveAuthorizationPrompt;
+      const authorizationPrompt = new Promise((resolve) => {
+        resolveAuthorizationPrompt = resolve;
+      });
+      const login = {
+        child,
+        profilePath,
+        exitPromise,
+        authorizationPrompt,
+        resolveAuthorizationPrompt,
+        abortController: new AbortController(),
+        cancelled: false,
+      };
+      this.login = login;
+      let output = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        output = `${output}${chunk}`.slice(-8192);
+        if (output.includes('authorizationCode')) {
+          login.resolveAuthorizationPrompt();
+        }
+      });
+
+      await spawnPromise;
+      this.loginError = null;
+      const completion = this.finishLogin(login, openAuthorizationWindow);
+      this.loginCompletion = completion;
+      void completion.catch(() => {}).finally(() => {
+        if (this.loginCompletion === completion) {
+          this.loginCompletion = null;
+        }
+      });
+      return { loginStarted: true };
     } catch (error) {
       if (this.login) {
         await this.cancelLogin();
@@ -307,76 +323,51 @@ class LegendarySession {
     }
   }
 
-  async waitForAuthorizationPrompt(child, exitPromise) {
-    await new Promise((resolve, reject) => {
-      let output = '';
-      let settled = false;
-      const finish = (error) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(timeout);
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
-      };
-      const timeout = setTimeout(
-        () => finish(new Error('O Legendary não iniciou o fluxo de autenticação a tempo.')),
-        120000,
-      );
-
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk) => {
-        output = `${output}${chunk}`.slice(-8192);
-        if (output.includes('authorizationCode')) {
-          finish();
-        }
-      });
-      void exitPromise.then((result) => {
-        if (result.error) {
-          finish(new Error('Não foi possível iniciar o Legendary.'));
-        } else {
-          finish(new Error('O Legendary encerrou antes de solicitar o código da Epic.'));
-        }
-      });
-    });
-  }
-
-  async completeLogin(input) {
-    if (!this.login) {
-      throw new Error('Inicie a conexão Epic antes de enviar o código.');
-    }
-    const authorizationCode = extractAuthorizationCode(input);
-    const login = this.login;
-    const completion = this.finishLogin(login, authorizationCode);
-    this.loginCompletion = completion;
+  async finishLogin(login, openAuthorizationWindow) {
+    let timeout;
     try {
-      return await completion;
-    } finally {
-      if (this.loginCompletion === completion) {
-        this.loginCompletion = null;
+      const timeoutPromise = new Promise((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error('O login Epic excedeu o tempo limite.')),
+          300000,
+        );
+      });
+      const earlyExit = login.exitPromise.then((result) => {
+        if (result.error || result.code !== null) {
+          throw new Error('O Legendary encerrou antes de iniciar a autenticação Epic.');
+        }
+      });
+      await Promise.race([login.authorizationPrompt, earlyExit, timeoutPromise]);
+      if (login.cancelled) {
+        return { connected: false };
       }
-    }
-  }
 
-  async finishLogin(login, authorizationCode) {
-    try {
-      login.child.stdin.end(`${authorizationCode}\n`);
-      let timeout;
-      const result = await Promise.race([
-        login.exitPromise,
-        new Promise((_, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error('A autenticação Epic excedeu o tempo limite.')),
-            120000,
-          );
-        }),
-      ]).finally(() => clearTimeout(timeout));
+      const authorizationCode = await Promise.race([
+        openAuthorizationWindow(login.abortController.signal),
+        timeoutPromise,
+      ]);
+      if (login.cancelled) {
+        return { connected: false };
+      }
+
+      if (
+        typeof authorizationCode !== 'string' ||
+        !authorizationCode.trim() ||
+        authorizationCode.length > 4096 ||
+        /[\r\n]/.test(authorizationCode)
+      ) {
+        throw new Error('A Epic não retornou um código de autorização válido.');
+      }
+      login.child.stdin.end(`${authorizationCode.trim()}\n`);
+      const result = await Promise.race([login.exitPromise, timeoutPromise]);
+      if (login.cancelled) {
+        return { connected: false };
+      }
+
       if (result.error || result.code !== 0) {
-        throw new Error('A autenticação Epic falhou. Verifique o código e tente novamente.');
+        throw new Error(
+          'O login Epic não foi concluído. Feche a janela e tente novamente.',
+        );
       }
 
       if (!(await this.storeCredentialsFromProfile(login.profilePath))) {
@@ -385,15 +376,20 @@ class LegendarySession {
       await this.persistNonSecretCache(login.profilePath);
       return { connected: true };
     } catch (error) {
+      if (!login.cancelled) {
+        this.loginError = error instanceof Error ? error.message : 'O login Epic falhou.';
+      }
+      login.abortController.abort();
       if (login.child.exitCode === null) {
         login.child.kill();
         await login.exitPromise;
       }
       throw error;
     } finally {
+      clearTimeout(timeout);
+      await this.cleanupProfile(login.profilePath);
       this.login = null;
       this.busy = false;
-      await this.cleanupProfile(login.profilePath);
     }
   }
 
@@ -403,11 +399,17 @@ class LegendarySession {
       return;
     }
     if (this.loginCompletion) {
+      this.loginError = null;
+      login.cancelled = true;
+      login.abortController.abort();
       login.child.kill();
       await this.loginCompletion.catch(() => {});
       return;
     }
     this.login = null;
+    this.loginError = null;
+    login.cancelled = true;
+    login.abortController.abort();
     login.child.kill();
     await login.exitPromise;
     await this.cleanupProfile(login.profilePath);
@@ -472,21 +474,136 @@ class LegendarySession {
     }
   }
 
-  async getStatus() {
-    await this.assertSecureStorage();
+  async runGameCommand(args, reportProgress) {
+    if (this.busy) {
+      throw new Error('Outra operação Epic já está em andamento.');
+    }
+    this.busy = true;
+    const state = { child: null, cancelled: false };
+    const operation = this.executeGameCommand(args, reportProgress, state);
+    this.gameOperation = operation;
+    this.activeGameOperation = state;
     try {
-      await readFile(this.credentialsPath);
-      return { connected: true };
-    } catch (error) {
-      if (error.code === 'ENOENT') {
-        return { connected: false };
+      return await operation;
+    } finally {
+      if (this.gameOperation === operation) {
+        this.gameOperation = null;
+        this.activeGameOperation = null;
       }
-      throw error;
+      this.busy = false;
     }
   }
 
+  async executeGameCommand(args, reportProgress, state) {
+    let profilePath;
+    try {
+      profilePath = await this.prepareProfile({ restoreCredentials: true });
+      if (state.cancelled) {
+        return { cancelled: true };
+      }
+      const binaryPath = await this.getBinaryPath();
+      if (state.cancelled) {
+        return { cancelled: true };
+      }
+      const isLaunch = args[0] === 'launch';
+      const child = spawn(binaryPath, args, {
+        cwd: profilePath,
+        env: { ...process.env, LEGENDARY_CONFIG_PATH: profilePath },
+        stdio: isLaunch ? ['ignore', 'ignore', 'ignore'] : ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+      state.child = child;
+
+      let output = '';
+      let lastPercent = null;
+      const collectProgress = (chunk) => {
+        output = `${output}${chunk}`.slice(-2048);
+        const percentages = [...output.matchAll(/(\d{1,3}(?:\.\d+)?)%/g)]
+          .map((match) => Number(match[1]))
+          .filter((percent) => percent >= 0 && percent <= 100);
+        const percent = percentages.at(-1);
+        if (percent !== undefined && percent !== lastPercent) {
+          lastPercent = percent;
+          reportProgress({ percent });
+        }
+      };
+      if (!isLaunch) {
+        child.stdout.setEncoding('utf8').on('data', collectProgress);
+        child.stderr.setEncoding('utf8').on('data', collectProgress);
+      }
+
+      const result = await new Promise((resolve) => {
+        child.once('error', (error) => resolve({ error }));
+        child.once('close', (code, signal) => resolve({ code, signal }));
+      });
+      if (state.cancelled) {
+        return { cancelled: true };
+      }
+      if (result.error || result.code !== 0) {
+        throw new Error(
+          args[0] === 'install'
+            ? 'A instalação Epic falhou. Verifique o espaço em disco e tente novamente.'
+            : 'Não foi possível iniciar o jogo Epic.',
+        );
+      }
+      await this.storeCredentialsFromProfile(profilePath);
+      await this.persistNonSecretCache(profilePath);
+      return { cancelled: false };
+    } finally {
+      await this.cleanupProfile(profilePath);
+    }
+  }
+
+  async cancelGameOperation() {
+    const state = this.activeGameOperation;
+    if (!state) {
+      return;
+    }
+    state.cancelled = true;
+    if (state.child && state.child.exitCode === null) {
+      state.child.kill('SIGINT');
+    }
+    if (this.gameOperation) {
+      await this.gameOperation.catch(() => {});
+    }
+  }
+
+  async disconnect() {
+    if (this.busy) {
+      throw new Error('Encerre a operação Epic em andamento antes de desconectar.');
+    }
+    await rm(this.credentialsPath, { force: true });
+    this.loginError = null;
+  }
+
+  async getStatus() {
+    await this.assertSecureStorage();
+    let connected = false;
+    try {
+      await readFile(this.credentialsPath);
+      connected = true;
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+    const loginError = this.login ? null : this.loginError;
+    if (!this.login) {
+      this.loginError = null;
+    }
+    return {
+      connected,
+      loginInProgress: Boolean(this.login),
+      loginError,
+    };
+  }
+
   async close() {
+    await this.cancelGameOperation();
     await this.cancelLogin();
+    if (this.loginCompletion) {
+      await this.loginCompletion;
+    }
     if (this.commandOperation) {
       await this.commandOperation;
     }
@@ -494,7 +611,5 @@ class LegendarySession {
 }
 
 module.exports = {
-  AUTH_HELPER_URL,
   LegendarySession,
-  extractAuthorizationCode,
 };

@@ -1,13 +1,143 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage } = require('electron');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { listGames, openDatabase } = require('./database');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
 const { syncEpicLibrary } = require('./epic/library');
+const {
+  AUTH_HELPER_URL,
+  isEpicAuthorizationRedirect,
+  parseEpicAuthorizationResponse,
+} = require('./epic/authorization');
 
 let database;
 let epicSession;
+let mainWindow;
 let closingEpicSession = false;
+
+function requestEpicAuthorizationCode(signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('O login Epic foi cancelado.'));
+      return;
+    }
+
+    const loginWindow = new BrowserWindow({
+      width: 520,
+      height: 720,
+      minWidth: 420,
+      minHeight: 560,
+      title: 'Entrar na Epic Games',
+      parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+      modal: false,
+      autoHideMenuBar: true,
+      show: false,
+      webPreferences: {
+        partition: `epic-login-${randomUUID()}`,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    let settled = false;
+    let readingResponse = false;
+
+    const finish = (error, authorizationCode) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      if (!loginWindow.isDestroyed()) {
+        loginWindow.close();
+      }
+      if (error) {
+        reject(error);
+      } else {
+        resolve(authorizationCode);
+      }
+    };
+    const onAbort = () => finish(new Error('O login Epic foi cancelado.'));
+    const interceptRedirect = (event, targetUrl) => {
+      if (settled || !isEpicAuthorizationRedirect(targetUrl) || readingResponse) {
+        return;
+      }
+      event.preventDefault();
+      readingResponse = true;
+      let currentUrl;
+      let redirectUrl;
+      try {
+        currentUrl = new URL(loginWindow.webContents.getURL());
+        redirectUrl = new URL(targetUrl);
+      } catch {
+        finish(new Error('Não foi possível validar o retorno seguro da Epic.'));
+        return;
+      }
+      if (currentUrl.origin !== redirectUrl.origin) {
+        finish(new Error('Não foi possível validar o retorno seguro da Epic.'));
+        return;
+      }
+
+      const request = `fetch(${JSON.stringify(targetUrl)}, { credentials: 'include' }).then(async (response) => ({ ok: response.ok, body: await response.text() }))`;
+      void loginWindow.webContents
+        .executeJavaScript(request)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error('A Epic não concluiu a autenticação.');
+          }
+          finish(null, parseEpicAuthorizationResponse(response.body));
+        })
+        .catch((error) => {
+          finish(
+            error instanceof Error
+              ? error
+              : new Error('A Epic não concluiu a autenticação.'),
+          );
+        });
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    loginWindow.webContents.setUserAgent(
+      app.userAgentFallback.replace(/\sElectron\/[^\s]+/, ''),
+    );
+    loginWindow.webContents.on('will-redirect', interceptRedirect);
+    loginWindow.webContents.on('will-navigate', interceptRedirect);
+    loginWindow.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
+      if (isMainFrame && errorCode !== -3) {
+        finish(new Error('Não foi possível carregar o login da Epic.'));
+      }
+    });
+    loginWindow.webContents.setWindowOpenHandler(({ url }) => {
+      let target;
+      try {
+        target = new URL(url);
+      } catch {
+        return { action: 'deny' };
+      }
+      if (
+        target.protocol === 'https:' &&
+        (target.hostname === 'legendary.gl' ||
+          target.hostname === 'epicgames.com' ||
+          target.hostname.endsWith('.epicgames.com'))
+      ) {
+        void loginWindow.loadURL(url).catch((error) => finish(error));
+      }
+      return { action: 'deny' };
+    });
+    loginWindow.once('ready-to-show', () => {
+      if (!settled) {
+        loginWindow.show();
+      }
+    });
+    loginWindow.once('closed', () => {
+      if (!settled) {
+        finish(new Error('A janela de login Epic foi fechada.'));
+      }
+    });
+    void loginWindow.loadURL(AUTH_HELPER_URL).catch((error) => finish(error));
+  });
+}
 
 function registerIpcHandlers(userDataPath) {
   ipcMain.handle('library:getStatus', () => {
@@ -42,22 +172,91 @@ function registerIpcHandlers(userDataPath) {
 
   ipcMain.handle('library:listGames', (_event, input) => listGames(database, input));
   ipcMain.handle('epic:checkEngine', () => ensureLegendary(userDataPath));
-  ipcMain.handle('epic:getStatus', () => epicSession.getStatus());
-  ipcMain.handle('epic:beginLogin', () =>
-    epicSession.beginLogin((url) => shell.openExternal(url)),
-  );
-  ipcMain.handle('epic:completeLogin', (_event, input) => {
-    if (typeof input !== 'object' || input === null || typeof input.code !== 'string') {
-      throw new TypeError('Código de autorização inválido.');
-    }
-    return epicSession.completeLogin(input.code);
+  ipcMain.handle('epic:getStatus', async () => {
+    const epicStatus = await epicSession.getStatus();
+    const lastSync = database
+      .prepare(
+        `SELECT started_at, status
+         FROM sync_runs
+         WHERE source = 'epic'
+         ORDER BY id DESC
+         LIMIT 1`,
+      )
+      .get();
+    return { ...epicStatus, lastSync: lastSync ?? null };
   });
+  ipcMain.handle('epic:beginLogin', () =>
+    epicSession.beginLogin(requestEpicAuthorizationCode),
+  );
   ipcMain.handle('epic:cancelLogin', () => epicSession.cancelLogin());
   ipcMain.handle('epic:syncLibrary', () => syncEpicLibrary(database, epicSession));
+  ipcMain.handle('epic:disconnect', () => epicSession.disconnect());
+  ipcMain.handle('epic:cancelGameOperation', () => epicSession.cancelGameOperation());
+  ipcMain.handle('epic:installGame', async (event, gameId) => {
+    const game = getEpicGame(gameId);
+    const result = await epicSession.runGameCommand(
+      ['install', game.external_id, '--skip-sdl', '--skip-dlcs'],
+      (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('epic:gameProgress', { gameId, ...progress });
+        }
+      },
+    );
+    if (!result.cancelled) {
+      try {
+        await syncEpicLibrary(database, epicSession);
+      } catch (error) {
+        console.error('O jogo foi instalado, mas a biblioteca Epic não pôde ser atualizada.', error);
+        database
+          .prepare('UPDATE games SET installed = 1, updated_at = ? WHERE id = ?')
+          .run(new Date().toISOString(), game.id);
+        result.warning = 'Instalado, mas não foi possível atualizar os detalhes da biblioteca.';
+      }
+    }
+    return result;
+  });
+  ipcMain.handle('epic:launchGame', async (_event, gameId) => {
+    const game = getEpicGame(gameId);
+    if (!game.installed) {
+      throw new Error('Instale o jogo antes de iniciá-lo.');
+    }
+    const result = await epicSession.runGameCommand(['launch', game.external_id], () => {});
+    if (!result.cancelled) {
+      database
+        .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
+        .run(game.id, new Date().toISOString());
+    }
+    return result;
+  });
+}
+
+function getEpicGame(id) {
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new TypeError('Jogo inválido.');
+  }
+  const game = database
+    .prepare(
+      `SELECT id, external_id, installed, is_dlc
+       FROM games
+       WHERE id = ? AND platform = 'epic'`,
+    )
+    .get(id);
+  if (!game || game.is_dlc) {
+    throw new Error('Este jogo não está disponível na biblioteca Epic.');
+  }
+  if (
+    typeof game.external_id !== 'string' ||
+    game.external_id.length > 200 ||
+    game.external_id.startsWith('-') ||
+    /[\0\r\n]/.test(game.external_id)
+  ) {
+    throw new Error('O identificador deste jogo Epic é inválido.');
+  }
+  return game;
 }
 
 function createWindow() {
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 960,

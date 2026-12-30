@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 
@@ -18,16 +18,20 @@ type LibrarySection =
   | 'free'
   | 'installed'
   | 'favorites'
-  | 'settings';
+  | 'settings'
+  | 'game';
 
 interface Game {
   id: number;
   platform: string;
   external_id: string;
   title: string;
+  developer: string | null;
+  description: string | null;
   cover_url: string | null;
   is_dlc: number;
   installed: number | null;
+  install_path: string | null;
   playtime_minutes: number | null;
   favorite: number;
   access_types: string | null;
@@ -37,6 +41,13 @@ interface EpicSyncResult {
   added: number;
   updated: number;
   total: number;
+}
+
+interface EpicConnectionStatus {
+  connected: boolean;
+  loginInProgress: boolean;
+  loginError: string | null;
+  lastSync: { started_at: string; status: string } | null;
 }
 
 const navigation: Array<{ id: LibrarySection; label: string }> = [
@@ -61,6 +72,7 @@ const sectionTitles: Record<LibrarySection, string> = {
   installed: 'Instalados',
   favorites: 'Favoritos',
   settings: 'Configurações',
+  game: 'Jogo',
 };
 
 const sectionFilters: Partial<Record<LibrarySection, string>> = {
@@ -86,11 +98,20 @@ declare global {
         versionOutput: string;
         updateWarning: string | null;
       }>;
-      getEpicStatus: () => Promise<{ connected: boolean }>;
-      beginEpicLogin: () => Promise<{ loginUrl: string }>;
-      completeEpicLogin: (code: string) => Promise<{ connected: boolean }>;
+      getEpicStatus: () => Promise<EpicConnectionStatus>;
+      beginEpicLogin: () => Promise<{ loginStarted: boolean }>;
       cancelEpicLogin: () => Promise<void>;
       syncEpicLibrary: () => Promise<EpicSyncResult>;
+      disconnectEpic: () => Promise<void>;
+      installEpicGame: (gameId: number) => Promise<{
+        cancelled: boolean;
+        warning?: string;
+      }>;
+      launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
+      cancelEpicGameOperation: () => Promise<void>;
+      onEpicGameProgress: (
+        listener: (progress: { gameId: number; percent: number }) => void,
+      ) => () => void;
     };
   }
 }
@@ -102,16 +123,26 @@ function App() {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [search, setSearch] = useState('');
+  const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [loadingGames, setLoadingGames] = useState(false);
   const [checkingEpicEngine, setCheckingEpicEngine] = useState(false);
   const [epicEngineStatus, setEpicEngineStatus] = useState<string | null>(null);
   const [epicEngineError, setEpicEngineError] = useState<string | null>(null);
   const [epicConnected, setEpicConnected] = useState<boolean | null>(null);
   const [epicLoginStarted, setEpicLoginStarted] = useState(false);
-  const [epicOperation, setEpicOperation] = useState<'login' | 'sync' | null>(null);
-  const [authorizationCode, setAuthorizationCode] = useState('');
+  const [epicOperation, setEpicOperation] = useState<
+    'login' | 'sync' | 'disconnect' | null
+  >(null);
   const [epicMessage, setEpicMessage] = useState<string | null>(null);
   const [epicError, setEpicError] = useState<string | null>(null);
+  const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [previousSection, setPreviousSection] = useState<LibrarySection>('all');
+  const [gameAction, setGameAction] = useState<'install' | 'launch' | null>(null);
+  const [gameProgress, setGameProgress] = useState<number | null>(null);
+  const [gameActionError, setGameActionError] = useState<string | null>(null);
+  const [gameActionMessage, setGameActionMessage] = useState<string | null>(null);
+  const loginMonitor = useRef(0);
+  const initialEpicSync = useRef(false);
 
   useEffect(() => {
     if (!window.biblioteca) {
@@ -129,21 +160,6 @@ function App() {
         setBackendError('Não foi possível carregar os dados da biblioteca local.');
       });
   }, []);
-
-  useEffect(() => {
-    if (section !== 'settings' || !window.biblioteca) {
-      return;
-    }
-    void window.biblioteca
-      .getEpicStatus()
-      .then((result) => setEpicConnected(result.connected))
-      .catch((error: unknown) => {
-        console.error('Não foi possível consultar a conexão Epic.', error);
-        setEpicError(
-          error instanceof Error ? error.message : 'Não foi possível consultar a conexão Epic.',
-        );
-      });
-  }, [section]);
 
   useEffect(() => {
     const filter = sectionFilters[section];
@@ -168,9 +184,204 @@ function App() {
         setLibraryError('Não foi possível carregar esta lista de jogos.');
       })
       .finally(() => setLoadingGames(false));
-  }, [section, search]);
+  }, [section, search, libraryRefresh]);
 
   const isLibrarySection = section in sectionFilters;
+
+  const synchronizeEpicLibrary = async () => {
+    if (!window.biblioteca) {
+      setEpicError('A sincronização da Epic exige o aplicativo Electron.');
+      return;
+    }
+
+    setEpicOperation('sync');
+    setEpicError(null);
+    setEpicMessage(null);
+    let result: EpicSyncResult;
+    try {
+      result = await window.biblioteca.syncEpicLibrary();
+    } catch (error) {
+      console.error('Não foi possível sincronizar a biblioteca Epic.', error);
+      setEpicError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível sincronizar a biblioteca Epic.',
+      );
+      setEpicMessage('A conta está conectada, mas a sincronização não foi concluída.');
+      setEpicOperation(null);
+      return;
+    }
+
+    setEpicMessage(
+      `Sincronização concluída: ${result.total} jogos, ${result.added} novos e ${result.updated} atualizados.`,
+    );
+    setLibraryRefresh((current) => current + 1);
+    try {
+      setStatus(await window.biblioteca.getStatus());
+    } catch (error) {
+      console.error('A biblioteca Epic foi atualizada, mas o resumo não pôde ser recarregado.', error);
+      setBackendError('Os jogos foram sincronizados, mas o resumo da biblioteca não pôde ser atualizado.');
+    } finally {
+      setEpicOperation(null);
+    }
+  };
+
+  const monitorEpicLogin = async (monitorId: number) => {
+    if (!window.biblioteca) {
+      return;
+    }
+
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      if (monitorId !== loginMonitor.current) {
+        return;
+      }
+
+      try {
+        const result = await window.biblioteca.getEpicStatus();
+        if (result.loginInProgress) {
+          continue;
+        }
+        if (result.connected) {
+          setEpicConnected(true);
+          setEpicLoginStarted(false);
+          setEpicMessage('Conta conectada. Atualizando sua biblioteca…');
+          initialEpicSync.current = true;
+          await synchronizeEpicLibrary();
+          return;
+        }
+        setEpicLoginStarted(false);
+        setEpicError(
+          result.loginError ??
+            'O login foi encerrado antes de conectar a conta Epic.',
+        );
+        return;
+      } catch (error) {
+        console.error('Não foi possível verificar o login Epic.', error);
+        setEpicLoginStarted(false);
+        setEpicError(
+          error instanceof Error ? error.message : 'Não foi possível verificar o login Epic.',
+        );
+        return;
+      }
+    }
+
+    if (monitorId === loginMonitor.current) {
+      setEpicLoginStarted(false);
+      setEpicError('O login Epic excedeu o tempo limite.');
+      void window.biblioteca.cancelEpicLogin();
+    }
+  };
+
+  useEffect(() => {
+    if (section !== 'settings' && section !== 'epic') {
+      return;
+    }
+    if (!window.biblioteca) {
+      if (section === 'epic') {
+        setEpicConnected(false);
+      }
+      return;
+    }
+
+    void window.biblioteca
+      .getEpicStatus()
+      .then((result) => {
+        setEpicConnected(result.connected);
+        if (result.loginError) {
+          setEpicError(result.loginError);
+        }
+        if (result.loginInProgress && !epicLoginStarted) {
+          setEpicLoginStarted(true);
+          const monitorId = ++loginMonitor.current;
+          void monitorEpicLogin(monitorId);
+        }
+        if (
+          result.connected &&
+          !result.loginInProgress &&
+          !result.lastSync &&
+          !initialEpicSync.current
+        ) {
+          initialEpicSync.current = true;
+          void synchronizeEpicLibrary();
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Não foi possível consultar a conexão Epic.', error);
+        setEpicConnected(false);
+        setEpicError(
+          error instanceof Error ? error.message : 'Não foi possível consultar a conexão Epic.',
+        );
+      });
+  }, [section]);
+
+  useEffect(() => () => {
+    loginMonitor.current += 1;
+  }, []);
+
+  useEffect(() => {
+    if (!window.biblioteca) {
+      return;
+    }
+    return window.biblioteca.onEpicGameProgress(({ gameId, percent }) => {
+      if (selectedGame?.id === gameId) {
+        setGameProgress(percent);
+      }
+    });
+  }, [selectedGame?.id]);
+
+  const runGameAction = async (action: 'install' | 'launch') => {
+    if (!window.biblioteca || !selectedGame) {
+      return;
+    }
+    setGameAction(action);
+    setGameProgress(action === 'install' ? 0 : null);
+    setGameActionError(null);
+    setGameActionMessage(null);
+    try {
+      const result = action === 'install'
+        ? await window.biblioteca.installEpicGame(selectedGame.id)
+        : await window.biblioteca.launchEpicGame(selectedGame.id);
+      if (result.cancelled) {
+        setGameActionError('Operação cancelada.');
+      } else {
+        setGameActionMessage(
+          'warning' in result && typeof result.warning === 'string'
+            ? result.warning
+            : null,
+        );
+        setLibraryRefresh((current) => current + 1);
+        if (action === 'install') {
+          setSelectedGame((game) => game ? { ...game, installed: 1 } : game);
+          try {
+            const updatedGames = await window.biblioteca.listGames({
+              section: 'epic',
+              search: '',
+            });
+            const updatedGame = updatedGames.find((game) => game.id === selectedGame.id);
+            if (updatedGame) {
+              setSelectedGame(updatedGame);
+            }
+          } catch (error) {
+            console.error('Não foi possível recarregar os detalhes do jogo instalado.', error);
+          }
+        }
+        try {
+          setStatus(await window.biblioteca.getStatus());
+        } catch (error) {
+          console.error('A operação do jogo terminou, mas o resumo não pôde ser atualizado.', error);
+        }
+      }
+    } catch (error) {
+      console.error(`Não foi possível ${action === 'install' ? 'instalar' : 'iniciar'} o jogo.`, error);
+      setGameActionError(
+        error instanceof Error ? error.message : 'A operação do jogo falhou.',
+      );
+    } finally {
+      setGameAction(null);
+      setGameProgress(null);
+    }
+  };
 
   return (
     <main className="shell">
@@ -197,7 +408,7 @@ function App() {
         <header>
           <div>
             <p className="eyebrow">Biblioteca local</p>
-            <h2>{sectionTitles[section]}</h2>
+            <h2>{section === 'game' ? selectedGame?.title ?? 'Jogo' : sectionTitles[section]}</h2>
           </div>
         </header>
 
@@ -234,8 +445,9 @@ function App() {
             <section className="empty-state">
               <h3>Bem-vinda à sua biblioteca</h3>
               <p>
-                Escolha uma seção na lateral para consultar seus jogos. Os
-                catálogos locais ainda precisam ser importados.
+                Escolha uma seção na lateral para consultar seus jogos. Conecte
+                a Epic em Configurações para importar sua biblioteca e mantê-la
+                atualizada.
               </p>
             </section>
           </>
@@ -243,16 +455,43 @@ function App() {
 
         {isLibrarySection && (
           <>
-            <label className="search-field">
-              <span>Buscar jogos</span>
-              <input
-                type="search"
-                value={search}
-                maxLength={120}
-                placeholder="Digite o nome de um jogo"
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
+            <div className="library-toolbar">
+              <label className="search-field">
+                <span>Buscar jogos</span>
+                <input
+                  type="search"
+                  value={search}
+                  maxLength={120}
+                  placeholder="Digite o nome de um jogo"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <button
+                className="secondary-button refresh-button"
+                disabled={
+                  loadingGames ||
+                  (section === 'epic' &&
+                    (epicOperation !== null || epicConnected !== true))
+                }
+                onClick={() => {
+                  if (section === 'epic') {
+                    void synchronizeEpicLibrary();
+                  } else {
+                    setLibraryRefresh((current) => current + 1);
+                  }
+                }}
+              >
+                {section === 'epic' && epicOperation === 'sync'
+                  ? 'Sincronizando…'
+                  : 'Atualizar biblioteca'}
+              </button>
+            </div>
+            {section === 'epic' && epicMessage && (
+              <div className="sync-message" role="status">{epicMessage}</div>
+            )}
+            {section === 'epic' && epicError && (
+              <div className="backend-warning" role="alert">{epicError}</div>
+            )}
             {libraryError && (
               <div className="backend-warning" role="alert">
                 {libraryError}
@@ -266,15 +505,25 @@ function App() {
               <div className="game-grid">
                 {games.map((game) => (
                   <article className="game-card" key={game.id}>
-                    {game.cover_url ? (
-                      <img src={game.cover_url} alt="" loading="lazy" />
-                    ) : (
-                      <div className="cover-placeholder">Sem capa</div>
-                    )}
-                    <div className="game-card-details">
-                      <h3>{game.title}</h3>
-                      <span>{game.platform}</span>
-                    </div>
+                    <button
+                      className="game-card-open"
+                      onClick={() => {
+                        setSelectedGame(game);
+                        setPreviousSection(section);
+                        setGameActionError(null);
+                        setSection('game');
+                      }}
+                    >
+                      {game.cover_url ? (
+                        <img src={game.cover_url} alt="" loading="lazy" />
+                      ) : (
+                        <div className="cover-placeholder">Sem capa</div>
+                      )}
+                      <div className="game-card-details">
+                        <h3>{game.title}</h3>
+                        <span>{game.platform}</span>
+                      </div>
+                    </button>
                   </article>
                 ))}
               </div>
@@ -284,11 +533,107 @@ function App() {
                 <p>
                   {search
                     ? 'Não encontramos jogos com esse nome.'
-                    : 'Importe os catálogos existentes para preencher esta seção.'}
+                    : section === 'epic'
+                      ? epicConnected === true
+                        ? epicMessage?.startsWith('Sincronização concluída')
+                          ? 'A sincronização terminou, mas nenhum jogo foi retornado pela Epic.'
+                          : 'Ainda não há jogos carregados. Use “Atualizar biblioteca” para sincronizar.'
+                        : epicConnected === false
+                          ? 'Conecte sua conta Epic em Configurações para buscar seus jogos.'
+                          : 'Verificando a conexão com a Epic…'
+                      : 'Importe os catálogos existentes para preencher esta seção.'}
                 </p>
               </section>
             )}
           </>
+        )}
+
+        {section === 'game' && selectedGame && (
+          <section className="game-detail">
+            <button className="secondary-button detail-back" onClick={() => setSection(previousSection)}>
+              Voltar à biblioteca
+            </button>
+            <div className="game-detail-layout">
+              {selectedGame.cover_url ? (
+                <img className="game-detail-cover" src={selectedGame.cover_url} alt="" />
+              ) : (
+                <div className="game-detail-cover cover-placeholder">Sem capa</div>
+              )}
+              <div className="game-detail-info">
+                <p className="eyebrow">
+                  {selectedGame.platform} · {selectedGame.installed ? 'Instalado' : 'Não instalado'}
+                </p>
+                <h3>{selectedGame.title}</h3>
+                <p className="game-developer">{selectedGame.developer ?? 'Desenvolvedor não informado'}</p>
+                <p className="game-description">
+                  {selectedGame.description ?? 'Nenhuma descrição foi fornecida pela loja.'}
+                </p>
+                {selectedGame.install_path && (
+                  <p className="install-location">Instalado em: {selectedGame.install_path}</p>
+                )}
+                {selectedGame.platform.toLowerCase() === 'epic' ? (
+                  <>
+                    {selectedGame.is_dlc ? (
+                      <p className="integration-status">Conteúdo adicional: instalação pelo jogo principal.</p>
+                    ) : (
+                      <div className="game-actions">
+                        <button
+                          className="secondary-button"
+                          disabled={
+                            epicConnected !== true ||
+                            gameAction !== null ||
+                            selectedGame.installed === 1
+                          }
+                          onClick={() => void runGameAction('install')}
+                        >
+                          {gameAction === 'install'
+                            ? gameProgress === null
+                              ? 'Preparando instalação…'
+                              : `Instalando… ${Math.round(gameProgress)}%`
+                            : selectedGame.installed === 1
+                              ? 'Instalado'
+                              : 'Instalar'}
+                        </button>
+                        <button
+                          className="secondary-button"
+                          disabled={
+                            epicConnected !== true ||
+                            gameAction !== null ||
+                            selectedGame.installed !== 1
+                          }
+                          onClick={() => void runGameAction('launch')}
+                        >
+                          {gameAction === 'launch' ? 'Iniciando…' : 'Jogar'}
+                        </button>
+                        {gameAction === 'install' && (
+                          <button
+                            className="secondary-button"
+                            onClick={() => {
+                              void window.biblioteca?.cancelEpicGameOperation().catch((error: unknown) => {
+                                console.error('Não foi possível cancelar a instalação.', error);
+                                setGameActionError('Não foi possível cancelar a instalação.');
+                              });
+                            }}
+                          >
+                            Cancelar instalação
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {epicConnected !== true && (
+                      <p className="integration-error">Conecte sua conta Epic em Configurações para instalar ou iniciar jogos.</p>
+                    )}
+                  </>
+                ) : (
+                  <p className="integration-status">
+                    A instalação e inicialização de jogos Steam ainda não estão configuradas.
+                  </p>
+                )}
+                {gameActionError && <p className="integration-error" role="alert">{gameActionError}</p>}
+                {gameActionMessage && <p className="game-action-message" role="status">{gameActionMessage}</p>}
+              </div>
+            </div>
+          </section>
         )}
 
         {section === 'settings' && (
@@ -307,22 +652,26 @@ function App() {
               <div>
                 <h3>Epic Games</h3>
                 <p>
-                  Integração independente do Heroic pelo Legendary. A sessão é
-                  armazenada com a proteção do sistema e usada apenas durante a
-                  sincronização.
+                  Login em janela isolada, sem copiar códigos. Depois de conectar,
+                  o Legendary sincroniza sua biblioteca automaticamente; você
+                  também pode atualizá-la quando quiser.
                 </p>
               </div>
               <div className="integration-actions">
                 <span className="integration-status">
-                  {epicConnected === null
-                    ? 'Verificando conexão…'
-                    : epicConnected
-                      ? 'Conta conectada'
-                      : 'Não conectado'}
+                  {!window.biblioteca
+                    ? 'Disponível no app desktop'
+                    : epicLoginStarted
+                      ? 'Login em andamento'
+                      : epicConnected === null
+                        ? 'Verificando conexão…'
+                        : epicConnected
+                          ? 'Conta conectada'
+                          : 'Não conectado'}
                 </span>
                 <button
                   className="secondary-button"
-                  disabled={checkingEpicEngine || epicOperation !== null}
+                  disabled={!window.biblioteca || checkingEpicEngine || epicOperation !== null}
                   onClick={() => {
                     if (!window.biblioteca) {
                       setEpicEngineError(
@@ -356,81 +705,52 @@ function App() {
                 </button>
                 {epicEngineStatus && <span className="integration-status">{epicEngineStatus}</span>}
                 {epicConnected ? (
-                  <button
-                    className="secondary-button"
-                    disabled={epicOperation !== null || epicConnected === null}
-                    onClick={() => {
-                      if (!window.biblioteca) {
-                        return;
-                      }
-                      setEpicOperation('sync');
-                      setEpicError(null);
-                      setEpicMessage(null);
-                      void window.biblioteca
-                        .syncEpicLibrary()
-                        .then((result) => {
-                          setEpicMessage(
-                            `Sincronização concluída: ${result.total} jogos, ${result.added} novos e ${result.updated} atualizados.`,
-                          );
-                          return window.biblioteca!.getStatus().then(setStatus);
-                        })
-                        .catch((error: unknown) => {
-                          console.error('Não foi possível sincronizar a biblioteca Epic.', error);
-                          setEpicError(
-                            error instanceof Error
-                              ? error.message
-                              : 'Não foi possível sincronizar a biblioteca Epic.',
-                          );
-                        })
-                        .finally(() => setEpicOperation(null));
-                    }}
-                  >
-                    {epicOperation === 'sync' ? 'Sincronizando…' : 'Sincronizar biblioteca'}
-                  </button>
-                ) : epicLoginStarted ? (
                   <>
-                    <label className="authorization-field">
-                      <span>Código de autorização Epic</span>
-                      <input
-                        type="password"
-                        autoComplete="off"
-                        value={authorizationCode}
-                        maxLength={4096}
-                        onChange={(event) => setAuthorizationCode(event.target.value)}
-                      />
-                    </label>
                     <button
                       className="secondary-button"
-                      disabled={epicOperation !== null || !authorizationCode.trim()}
+                      disabled={!window.biblioteca || epicOperation !== null}
+                      onClick={() => void synchronizeEpicLibrary()}
+                    >
+                      {epicOperation === 'sync' ? 'Sincronizando…' : 'Sincronizar biblioteca'}
+                    </button>
+                    <button
+                      className="secondary-button"
+                      disabled={!window.biblioteca || epicOperation !== null || epicLoginStarted}
                       onClick={() => {
-                        if (!window.biblioteca) {
+                        if (
+                          !window.biblioteca ||
+                          !window.confirm(
+                            'Desconectar a conta Epic deste dispositivo? Os jogos e o histórico local serão preservados.',
+                          )
+                        ) {
                           return;
                         }
-                        setEpicOperation('login');
+                        setEpicOperation('disconnect');
                         setEpicError(null);
                         void window.biblioteca
-                          .completeEpicLogin(authorizationCode)
+                          .disconnectEpic()
                           .then(() => {
-                            setEpicConnected(true);
-                            setEpicLoginStarted(false);
-                            setAuthorizationCode('');
-                            setEpicMessage('Conta Epic conectada com segurança.');
+                            setEpicConnected(false);
+                            setEpicMessage('Conta desconectada. Sua biblioteca local foi preservada.');
                           })
                           .catch((error: unknown) => {
-                            console.error('Não foi possível conectar a conta Epic.', error);
+                            console.error('Não foi possível desconectar a conta Epic.', error);
                             setEpicError(
-                              error instanceof Error
-                                ? error.message
-                                : 'Não foi possível conectar a conta Epic.',
+                              error instanceof Error ? error.message : 'Não foi possível desconectar a conta Epic.',
                             );
-                            setEpicLoginStarted(false);
-                            setAuthorizationCode('');
                           })
                           .finally(() => setEpicOperation(null));
                       }}
                     >
-                      {epicOperation === 'login' ? 'Conectando…' : 'Conectar conta'}
+                      {epicOperation === 'disconnect' ? 'Desconectando…' : 'Desconectar neste dispositivo'}
                     </button>
+                  </>
+                ) : epicLoginStarted ? (
+                  <>
+                    <p className="login-progress">
+                      Conclua o login na janela segura da Epic. A biblioteca será
+                      sincronizada automaticamente.
+                    </p>
                     <button
                       className="secondary-button"
                       disabled={epicOperation !== null}
@@ -438,11 +758,12 @@ function App() {
                         if (!window.biblioteca) {
                           return;
                         }
+                        loginMonitor.current += 1;
                         void window.biblioteca
                           .cancelEpicLogin()
                           .then(() => {
                             setEpicLoginStarted(false);
-                            setAuthorizationCode('');
+                            setEpicError(null);
                             setEpicMessage('Conexão cancelada.');
                           })
                           .catch((error: unknown) => {
@@ -457,7 +778,7 @@ function App() {
                 ) : (
                   <button
                     className="secondary-button"
-                    disabled={epicOperation !== null || epicConnected === null}
+                    disabled={!window.biblioteca || epicOperation !== null || epicConnected === null}
                     onClick={() => {
                       if (!window.biblioteca) {
                         return;
@@ -469,8 +790,10 @@ function App() {
                         .then(() => {
                           setEpicLoginStarted(true);
                           setEpicMessage(
-                            'Entre na Epic no navegador aberto e cole o código de autorização aqui.',
+                            'Conclua o login na janela segura aberta pelo Legendary.',
                           );
+                          const monitorId = ++loginMonitor.current;
+                          void monitorEpicLogin(monitorId);
                         })
                         .catch((error: unknown) => {
                           console.error('Não foi possível iniciar a conexão Epic.', error);
