@@ -178,7 +178,8 @@ button {
 
 .settings-list article {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 18px;
   padding: 20px;
@@ -191,6 +192,24 @@ button {
   display: grid;
   justify-items: end;
   gap: 10px;
+  min-width: min(100%, 240px);
+}
+
+.authorization-field {
+  display: grid;
+  gap: 6px;
+  color: #aeb8ca;
+  font-size: 13px;
+}
+
+.authorization-field input {
+  width: 240px;
+  max-width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #34425a;
+  border-radius: 8px;
+  color: #e5e7eb;
+  background: #0b1020;
 }
 
 .settings-list h3,
@@ -198,9 +217,18 @@ button {
   margin: 0;
 }
 
+.settings-list .integration-message,
 .settings-list .integration-error {
+  flex: 1 1 100%;
   margin-top: 0;
+}
+
+.settings-list .integration-error {
   color: #f3a6a6;
+}
+
+.settings-list .integration-message {
+  color: #a7e2ba;
 }
 
 .settings-list p {

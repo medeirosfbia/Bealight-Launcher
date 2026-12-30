@@ -29,6 +29,10 @@ npm run typecheck
 - A comunicação ocorre por IPC com `contextIsolation`.
 - Os canais disponíveis são expostos em uma API limitada pelo preload.
 - Comandos não são recebidos como shell arbitrário.
+- A sessão Epic é cifrada com `safeStorage`; o login exige backend seguro do
+  sistema operacional. No Linux, o app recusa o backend `basic_text`.
+- O `user.json` necessário ao Legendary existe somente em um diretório tmpfs
+  privado durante operações; ele é removido ao concluir ou cancelar.
 
 ## Navegação da biblioteca
 
@@ -46,14 +50,19 @@ mostrará jogos depois que os catálogos forem importados.
   uma API pública geral para consultar e instalar a biblioteca pessoal de um
   launcher independente
   ([documentação](https://dev.epicgames.com/docs/epic-online-services/accounts-and-social/eos-epic-account-services/auth-interface/integrate-a-third-party-launcher-with-egs)).
-- Legendary é GPL-3.0-or-later e grava dados de autenticação em
-  `user.json` sem criptografia. O uso do armazenamento padrão não atende ao
-  requisito deste projeto de não persistir tokens em texto puro.
-- Legendary foi escolhido como backend Epic independente do Heroic. Antes de
-  habilitar login, será necessário adaptar a persistência de credenciais ao
-  armazenamento seguro do sistema e definir a distribuição compatível com a
-  licença. O cache existente do Heroic pode ser uma fonte de importação
-  pontual, mas não será uma dependência de execução.
+- Legendary é GPL-3.0-or-later. O app baixa o binário oficial por usuário,
+  valida o SHA-256 publicado na API de releases e o executa como backend
+  independente do Heroic.
+- Em Configurações, instale/verifique o Legendary, conecte a conta Epic pelo
+  navegador e cole o código de autorização; depois, sincronize a biblioteca.
+  Os jogos importados são gravados no SQLite e falhas de sincronização não
+  removem dados previamente importados.
+- A API da Epic usada pelo Legendary não é uma API pública geral documentada
+  para bibliotecas; alterações do serviço podem interromper login ou sync. A
+  sincronização atual lista jogos e estado de instalação; instalação e
+  inicialização de jogos ainda não estão disponíveis na interface.
+- O cache existente do Heroic pode ser uma fonte de importação pontual, mas
+  não é uma dependência de execução.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o
   SHA-256 publicado na API de releases do GitHub e não altera o sistema. O
   botão “Instalar / verificar Legendary” em Configurações executa essa etapa.

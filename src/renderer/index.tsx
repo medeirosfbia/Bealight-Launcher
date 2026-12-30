@@ -33,6 +33,12 @@ interface Game {
   access_types: string | null;
 }
 
+interface EpicSyncResult {
+  added: number;
+  updated: number;
+  total: number;
+}
+
 const navigation: Array<{ id: LibrarySection; label: string }> = [
   { id: 'home', label: 'Início' },
   { id: 'all', label: 'Todos os jogos' },
@@ -80,6 +86,11 @@ declare global {
         versionOutput: string;
         updateWarning: string | null;
       }>;
+      getEpicStatus: () => Promise<{ connected: boolean }>;
+      beginEpicLogin: () => Promise<{ loginUrl: string }>;
+      completeEpicLogin: (code: string) => Promise<{ connected: boolean }>;
+      cancelEpicLogin: () => Promise<void>;
+      syncEpicLibrary: () => Promise<EpicSyncResult>;
     };
   }
 }
@@ -95,6 +106,12 @@ function App() {
   const [checkingEpicEngine, setCheckingEpicEngine] = useState(false);
   const [epicEngineStatus, setEpicEngineStatus] = useState<string | null>(null);
   const [epicEngineError, setEpicEngineError] = useState<string | null>(null);
+  const [epicConnected, setEpicConnected] = useState<boolean | null>(null);
+  const [epicLoginStarted, setEpicLoginStarted] = useState(false);
+  const [epicOperation, setEpicOperation] = useState<'login' | 'sync' | null>(null);
+  const [authorizationCode, setAuthorizationCode] = useState('');
+  const [epicMessage, setEpicMessage] = useState<string | null>(null);
+  const [epicError, setEpicError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!window.biblioteca) {
@@ -112,6 +129,21 @@ function App() {
         setBackendError('Não foi possível carregar os dados da biblioteca local.');
       });
   }, []);
+
+  useEffect(() => {
+    if (section !== 'settings' || !window.biblioteca) {
+      return;
+    }
+    void window.biblioteca
+      .getEpicStatus()
+      .then((result) => setEpicConnected(result.connected))
+      .catch((error: unknown) => {
+        console.error('Não foi possível consultar a conexão Epic.', error);
+        setEpicError(
+          error instanceof Error ? error.message : 'Não foi possível consultar a conexão Epic.',
+        );
+      });
+  }, [section]);
 
   useEffect(() => {
     const filter = sectionFilters[section];
@@ -275,18 +307,22 @@ function App() {
               <div>
                 <h3>Epic Games</h3>
                 <p>
-                  Vamos usar o Legendary como integração independente do Heroic.
-                  O login exigirá armazenamento seguro de credenciais antes de
-                  ser habilitado.
+                  Integração independente do Heroic pelo Legendary. A sessão é
+                  armazenada com a proteção do sistema e usada apenas durante a
+                  sincronização.
                 </p>
               </div>
               <div className="integration-actions">
                 <span className="integration-status">
-                  {epicEngineStatus ?? 'A implementar'}
+                  {epicConnected === null
+                    ? 'Verificando conexão…'
+                    : epicConnected
+                      ? 'Conta conectada'
+                      : 'Não conectado'}
                 </span>
                 <button
                   className="secondary-button"
-                  disabled={checkingEpicEngine}
+                  disabled={checkingEpicEngine || epicOperation !== null}
                   onClick={() => {
                     if (!window.biblioteca) {
                       setEpicEngineError(
@@ -318,12 +354,146 @@ function App() {
                 >
                   {checkingEpicEngine ? 'Verificando…' : 'Instalar / verificar Legendary'}
                 </button>
+                {epicEngineStatus && <span className="integration-status">{epicEngineStatus}</span>}
+                {epicConnected ? (
+                  <button
+                    className="secondary-button"
+                    disabled={epicOperation !== null || epicConnected === null}
+                    onClick={() => {
+                      if (!window.biblioteca) {
+                        return;
+                      }
+                      setEpicOperation('sync');
+                      setEpicError(null);
+                      setEpicMessage(null);
+                      void window.biblioteca
+                        .syncEpicLibrary()
+                        .then((result) => {
+                          setEpicMessage(
+                            `Sincronização concluída: ${result.total} jogos, ${result.added} novos e ${result.updated} atualizados.`,
+                          );
+                          return window.biblioteca!.getStatus().then(setStatus);
+                        })
+                        .catch((error: unknown) => {
+                          console.error('Não foi possível sincronizar a biblioteca Epic.', error);
+                          setEpicError(
+                            error instanceof Error
+                              ? error.message
+                              : 'Não foi possível sincronizar a biblioteca Epic.',
+                          );
+                        })
+                        .finally(() => setEpicOperation(null));
+                    }}
+                  >
+                    {epicOperation === 'sync' ? 'Sincronizando…' : 'Sincronizar biblioteca'}
+                  </button>
+                ) : epicLoginStarted ? (
+                  <>
+                    <label className="authorization-field">
+                      <span>Código de autorização Epic</span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={authorizationCode}
+                        maxLength={4096}
+                        onChange={(event) => setAuthorizationCode(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      className="secondary-button"
+                      disabled={epicOperation !== null || !authorizationCode.trim()}
+                      onClick={() => {
+                        if (!window.biblioteca) {
+                          return;
+                        }
+                        setEpicOperation('login');
+                        setEpicError(null);
+                        void window.biblioteca
+                          .completeEpicLogin(authorizationCode)
+                          .then(() => {
+                            setEpicConnected(true);
+                            setEpicLoginStarted(false);
+                            setAuthorizationCode('');
+                            setEpicMessage('Conta Epic conectada com segurança.');
+                          })
+                          .catch((error: unknown) => {
+                            console.error('Não foi possível conectar a conta Epic.', error);
+                            setEpicError(
+                              error instanceof Error
+                                ? error.message
+                                : 'Não foi possível conectar a conta Epic.',
+                            );
+                            setEpicLoginStarted(false);
+                            setAuthorizationCode('');
+                          })
+                          .finally(() => setEpicOperation(null));
+                      }}
+                    >
+                      {epicOperation === 'login' ? 'Conectando…' : 'Conectar conta'}
+                    </button>
+                    <button
+                      className="secondary-button"
+                      disabled={epicOperation !== null}
+                      onClick={() => {
+                        if (!window.biblioteca) {
+                          return;
+                        }
+                        void window.biblioteca
+                          .cancelEpicLogin()
+                          .then(() => {
+                            setEpicLoginStarted(false);
+                            setAuthorizationCode('');
+                            setEpicMessage('Conexão cancelada.');
+                          })
+                          .catch((error: unknown) => {
+                            console.error('Não foi possível cancelar a conexão Epic.', error);
+                            setEpicError('Não foi possível cancelar a conexão Epic.');
+                          });
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="secondary-button"
+                    disabled={epicOperation !== null || epicConnected === null}
+                    onClick={() => {
+                      if (!window.biblioteca) {
+                        return;
+                      }
+                      setEpicOperation('login');
+                      setEpicError(null);
+                      void window.biblioteca
+                        .beginEpicLogin()
+                        .then(() => {
+                          setEpicLoginStarted(true);
+                          setEpicMessage(
+                            'Entre na Epic no navegador aberto e cole o código de autorização aqui.',
+                          );
+                        })
+                        .catch((error: unknown) => {
+                          console.error('Não foi possível iniciar a conexão Epic.', error);
+                          setEpicError(
+                            error instanceof Error
+                              ? error.message
+                              : 'Não foi possível iniciar a conexão Epic.',
+                          );
+                        })
+                        .finally(() => setEpicOperation(null));
+                    }}
+                  >
+                    {epicOperation === 'login' ? 'Abrindo login…' : 'Conectar conta Epic'}
+                  </button>
+                )}
               </div>
               {epicEngineError && (
                 <p className="integration-error" role="alert">
                   {epicEngineError}
                 </p>
               )}
+              {epicMessage && <p className="integration-message" role="status">{epicMessage}</p>}
+              {epicError && <p className="integration-error" role="alert">{epicError}</p>}
             </article>
           </section>
         )}

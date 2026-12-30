@@ -1,11 +1,15 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const { listGames, openDatabase } = require('./database');
 const { ensureLegendary } = require('./epic/legendary');
+const { LegendarySession } = require('./epic/session');
+const { syncEpicLibrary } = require('./epic/library');
 
 let database;
+let epicSession;
+let closingEpicSession = false;
 
-function registerIpcHandlers() {
+function registerIpcHandlers(userDataPath) {
   ipcMain.handle('library:getStatus', () => {
     const total = database.prepare('SELECT COUNT(*) AS count FROM games').get();
     const installed = database
@@ -37,7 +41,19 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('library:listGames', (_event, input) => listGames(database, input));
-  ipcMain.handle('epic:checkEngine', () => ensureLegendary(app.getPath('userData')));
+  ipcMain.handle('epic:checkEngine', () => ensureLegendary(userDataPath));
+  ipcMain.handle('epic:getStatus', () => epicSession.getStatus());
+  ipcMain.handle('epic:beginLogin', () =>
+    epicSession.beginLogin((url) => shell.openExternal(url)),
+  );
+  ipcMain.handle('epic:completeLogin', (_event, input) => {
+    if (typeof input !== 'object' || input === null || typeof input.code !== 'string') {
+      throw new TypeError('Código de autorização inválido.');
+    }
+    return epicSession.completeLogin(input.code);
+  });
+  ipcMain.handle('epic:cancelLogin', () => epicSession.cancelLogin());
+  ipcMain.handle('epic:syncLibrary', () => syncEpicLibrary(database, epicSession));
 }
 
 function createWindow() {
@@ -62,23 +78,46 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  database = openDatabase(path.join(app.getPath('userData'), 'biblioteca.db'));
-  registerIpcHandlers();
-  createWindow();
+if (app.requestSingleInstanceLock()) {
+  app.whenReady().then(() => {
+    const userDataPath = app.getPath('userData');
+    database = openDatabase(path.join(userDataPath, 'biblioteca.db'));
+    epicSession = new LegendarySession({
+      userDataPath,
+      safeStorage,
+      getBinaryPath: async () => (await ensureLegendary(userDataPath)).path,
+    });
+    registerIpcHandlers(userDataPath);
+    createWindow();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
   });
-});
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  app.on('before-quit', (event) => {
+    if (epicSession && !closingEpicSession) {
+      event.preventDefault();
+      closingEpicSession = true;
+      void epicSession
+        .close()
+        .catch((error) => console.error('Não foi possível encerrar a sessão Epic.', error))
+        .finally(() => app.quit());
+      return;
+    }
     if (database) {
       database.close();
+      database = undefined;
     }
-    app.quit();
-  }
-});
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+} else {
+  app.quit();
+}
