@@ -49,6 +49,7 @@ function createSession() {
 const fs = require('node:fs');
 const path = require('node:path');
 fs.writeFileSync(process.env.EPIC_LOGIN_TEST_ARGS, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(process.env.EPIC_LOGIN_TEST_ARGS + '.browser', process.env.BROWSER ?? '');
 process.stdout.write('Please enter authorizationCode: ');
 process.stdin.once('data', (code) => {
   fs.writeFileSync(process.env.EPIC_LOGIN_TEST_CODE, code);
@@ -89,6 +90,8 @@ describe('Epic login code handoff', () => {
         '--disable-webview',
       ]);
       expect(readFileSync(receivedCodePath, 'utf8')).toBe('internal-test-code\n');
+      // Um comando que falha faria o Legendary abrir o navegador do sistema.
+      expect(readFileSync(`${argsPath}.browser`, 'utf8')).toBe('/bin/true');
     } finally {
       delete process.env.EPIC_LOGIN_TEST_ARGS;
       delete process.env.EPIC_LOGIN_TEST_CODE;

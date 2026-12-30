@@ -260,7 +260,9 @@ class LegendarySession {
       const child = spawn(binaryPath, ['auth', '--disable-webview'], {
         env: {
           ...process.env,
-          BROWSER: '/bin/false',
+          // O login ocorre na janela do app. O comando precisa terminar com
+          // sucesso: se falhar, o Legendary tenta o navegador do sistema.
+          BROWSER: '/bin/true',
           LEGENDARY_CONFIG_PATH: profilePath,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
