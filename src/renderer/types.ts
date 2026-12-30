@@ -1,4 +1,5 @@
 import type { EpicGameDetailsData, EpicGameSize } from './EpicGameDetails';
+import type { SavesChoice, SavesConflict, SavesResult, SavesStatus } from './CloudSaves';
 import type { GameRun } from './GameNotice';
 import type { InstallChoice, InstallOptions, WineSettings } from './InstallDialog';
 import type { UninstallChoice, UninstallOptions } from './UninstallDialog';
@@ -264,7 +265,18 @@ declare global {
       openEpicGameLog: (gameId: number) => Promise<void>;
       onEpicGameRun: (listener: (run: GameRun) => void) => () => void;
       launchHeroicGame: (gameId: number) => Promise<void>;
-      launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
+      launchEpicGame: (
+        gameId: number,
+        options?: { skipSaves: boolean },
+      ) => Promise<{ cancelled: boolean; conflict?: SavesConflict }>;
+      getEpicSaves: (gameId: number) => Promise<SavesStatus>;
+      syncEpicSaves: (gameId: number, choice?: SavesChoice) => Promise<SavesResult>;
+      setEpicSavesAuto: (gameId: number, auto: boolean) => Promise<void>;
+      openEpicSaveBackups: (gameId: number) => Promise<void>;
+      onEpicSavesChange: (listener: (gameId: number) => void) => () => void;
+      onEpicSavesMessage: (
+        listener: (message: { type: 'success' | 'error'; text: string }) => void,
+      ) => () => void;
       cancelEpicGameOperation: () => Promise<void>;
       onEpicGameProgress: (
         listener: (progress: { gameId: number; percent: number }) => void,

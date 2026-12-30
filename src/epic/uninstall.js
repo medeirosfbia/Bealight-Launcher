@@ -177,6 +177,7 @@ async function uninstallEpicGame(database, session, home, game, choice, logPath)
 }
 
 module.exports = {
+  isGameOpen,
   getUninstallOptions,
   uninstallEpicGame,
 };

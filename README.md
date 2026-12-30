@@ -116,6 +116,25 @@ fica só no banco local e aparece em "O que jogar", onde o jogo passa a ter mais
 sugerido. Quem tem nota conta como já jogado, mesmo sem registro da loja. Sair da página com o
 texto aberto também guarda; só "Cancelar" descarta.
 
+## Saves na nuvem da Epic
+
+Nos jogos da Epic instalados pelo Bealight e que têm saves na nuvem, o app sincroniza ao abrir e
+ao fechar o jogo. A página do jogo mostra a situação e permite sincronizar na hora ou desligar o
+automático. Os jogos do Heroic continuam por conta dele.
+
+- A decisão compara o conteúdo dos arquivos com o da última sincronização, e não só as datas
+  (`src/epic/cloud-saves.js`). Se os dois lados mudaram, ou se são diferentes na primeira vez, a
+  pessoa escolhe qual manter.
+- Antes de cada troca, uma cópia vai para `epic/save-backups`, na pasta de dados do app. Ficam as
+  10 últimas de cada jogo.
+- O que vem da nuvem é baixado para uma pasta à parte antes de substituir os saves. Depois de um
+  envio, o app baixa tudo de novo para confirmar.
+- Sem internet, o jogo abre mesmo assim e o app avisa que não sincronizou.
+- Em um prefixo do Wine novo, a pasta dos saves pode só existir depois da primeira abertura. O
+  jogo então começa do zero e, ao fechá-lo, o app pede para escolher entre os dois na página dele.
+- Remover o prefixo ao desinstalar apaga os saves que estiverem nele. O app avisa quando os mais
+  novos ainda não foram enviados.
+
 ## Categorias e coleções
 
 As categorias são automáticas e aparecem em "Coleções", na biblioteca, na página do jogo e em
@@ -224,8 +243,6 @@ tamanhos da escala. A fonte Hanken Grotesk (licença OFL-1.1) vem no app.
 - A opção “Desconectar neste dispositivo” remove somente a credencial local
   cifrada para permitir testar novamente o login; jogos sincronizados e
   histórico local são preservados.
-- O app ainda não sincroniza os saves com a nuvem da Epic. Eles ficam só no computador, e
-  remover o prefixo do Wine ao desinstalar apaga os que estiverem nele.
 - O cache existente do Heroic pode ser uma fonte de importação pontual, mas
   não é uma dependência de execução.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o

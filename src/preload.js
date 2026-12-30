@@ -62,7 +62,21 @@ contextBridge.exposeInMainWorld('biblioteca', {
     return () => ipcRenderer.removeListener('epic:gameRun', handler);
   },
   launchHeroicGame: (gameId) => ipcRenderer.invoke('heroic:launchGame', gameId),
-  launchEpicGame: (gameId) => ipcRenderer.invoke('epic:launchGame', gameId),
+  launchEpicGame: (gameId, options) => ipcRenderer.invoke('epic:launchGame', gameId, options),
+  getEpicSaves: (gameId) => ipcRenderer.invoke('epic:getSaves', gameId),
+  syncEpicSaves: (gameId, choice) => ipcRenderer.invoke('epic:syncSaves', gameId, choice),
+  setEpicSavesAuto: (gameId, auto) => ipcRenderer.invoke('epic:setSavesAuto', gameId, auto),
+  openEpicSaveBackups: (gameId) => ipcRenderer.invoke('epic:openSaveBackups', gameId),
+  onEpicSavesChange: (listener) => {
+    const handler = (_event, gameId) => listener(gameId);
+    ipcRenderer.on('epic:savesChanged', handler);
+    return () => ipcRenderer.removeListener('epic:savesChanged', handler);
+  },
+  onEpicSavesMessage: (listener) => {
+    const handler = (_event, message) => listener(message);
+    ipcRenderer.on('epic:savesMessage', handler);
+    return () => ipcRenderer.removeListener('epic:savesMessage', handler);
+  },
   cancelEpicGameOperation: () => ipcRenderer.invoke('epic:cancelGameOperation'),
   onEpicGameProgress: (listener) => {
     const handler = (_event, progress) => listener(progress);

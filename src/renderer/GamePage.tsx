@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { CloudSaves } from './CloudSaves';
 import { Cover } from './Cover';
 import { EpicGameDetails } from './EpicGameDetails';
 import type { GameDialog } from './GameDialogs';
@@ -7,6 +8,7 @@ import { Icon } from './icons';
 import { GameNote } from './GameNote';
 import { SteamGameDetails } from './SteamGameDetails';
 import { getStoreName, isSteam, type Game, type GameCopy, type GameSize, type LabelFilter, type Labels } from './types';
+import type { Notify } from './Toasts';
 import type { GameActions } from './useGameActions';
 
 interface Props {
@@ -21,6 +23,7 @@ interface Props {
   onFavorite: (game: Game) => void;
   labels: Labels | null;
   onSkipSuggestion: (game: Game) => void;
+  notify: Notify;
   onNote: (game: Game, note: string) => Promise<boolean>;
   onCollections: (game: Game) => void;
   onLabel: (label: Partial<LabelFilter>) => void;
@@ -315,12 +318,24 @@ export function GamePage(props: Props) {
           />
         )}
 
+        {isEpic && !game.is_dlc && installed && !game.installed_by && (
+          <CloudSaves
+            key={`saves-${game.id}`}
+            game={game}
+            connected={connected === true}
+            disabled={action !== null || runState !== null}
+            notify={props.notify}
+            onConflict={actions.showSavesConflict}
+          />
+        )}
+
         {isEpic && !game.is_dlc && window.biblioteca ? (
           <EpicGameDetails
             key={game.id}
             gameId={game.id}
             connected={connected === true}
             installed={installed}
+            byHeroic={byHeroic}
             installPath={game.install_path}
             measured={size}
             fallbackDescription={game.description}

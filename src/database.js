@@ -159,6 +159,22 @@ const migrations = [
       'ALTER TABLE games ADD COLUMN noted_at TEXT',
     ],
   },
+  {
+    // Como estavam os saves na última sincronização com a nuvem da Epic.
+    version: 9,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS epic_saves (
+        game_id INTEGER PRIMARY KEY,
+        auto INTEGER NOT NULL DEFAULT 1,
+        save_path TEXT,
+        fingerprint TEXT,
+        remote_date TEXT,
+        synced_at TEXT,
+        error TEXT,
+        FOREIGN KEY (game_id) REFERENCES games(id)
+      )`,
+    ],
+  },
 ];
 
 const gameSections = new Set([

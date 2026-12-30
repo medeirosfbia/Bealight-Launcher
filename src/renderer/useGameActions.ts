@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { describeSavesResult, type SavesChoice, type SavesConflict } from './CloudSaves';
 import { getErrorMessage } from './errors';
 import type { GameRun } from './GameNotice';
 import type { InstallChoice } from './InstallDialog';
@@ -21,6 +22,11 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
   const [progress, setProgress] = useState<number | null>(null);
   const [runs, setRuns] = useState<Record<number, GameRun>>({});
   const [notice, setNotice] = useState<GameRun | null>(null);
+  const [savesConflict, setSavesConflict] = useState<{
+    game: Game;
+    conflict: SavesConflict;
+    launching: boolean;
+  } | null>(null);
   const viewed = useRef(viewedGameId);
   viewed.current = viewedGameId;
 
@@ -28,6 +34,11 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     // Só há uma operação por vez, então o progresso é sempre o do jogo em andamento.
     return window.biblioteca?.onEpicGameProgress(({ percent }) => setProgress(percent));
   }, []);
+
+  useEffect(
+    () => window.biblioteca?.onEpicSavesMessage(({ type, text }) => notify(type, text)),
+    [],
+  );
 
   useEffect(() => {
     if (!window.biblioteca) {
@@ -93,7 +104,7 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     }
   };
 
-  const launch = async (game: Game) => {
+  const launch = async (game: Game, skipSaves = false) => {
     if (opensInSteam(game)) {
       await openSteam(game, 'play');
       return;
@@ -102,7 +113,10 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     setNotice(null);
     try {
       if (game.installed_by !== 'heroic') {
-        await window.biblioteca?.launchEpicGame(game.id);
+        const result = await window.biblioteca?.launchEpicGame(game.id, { skipSaves });
+        if (result?.conflict) {
+          setSavesConflict({ game, conflict: result.conflict, launching: true });
+        }
       } else {
         await window.biblioteca?.launchHeroicGame(game.id);
         notify('success', describeFor(game, 'Abrindo pelo Heroic…'));
@@ -113,6 +127,33 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
       notify('error', describeFor(game, getErrorMessage(reason, 'Não foi possível iniciar o jogo.')));
     } finally {
       finish();
+    }
+  };
+
+  const resolveSaves = async (choice: SavesChoice) => {
+    if (!savesConflict || !window.biblioteca) {
+      return;
+    }
+    const { game, launching } = savesConflict;
+    setSavesConflict(null);
+    try {
+      const result = await window.biblioteca.syncEpicSaves(game.id, choice);
+      if (result.state === 'conflict') {
+        // Os saves mudaram enquanto a pessoa decidia.
+        setSavesConflict({ game, conflict: result, launching });
+        return;
+      }
+      notify('success', describeFor(game, describeSavesResult(result)!));
+    } catch (reason) {
+      console.error('Não foi possível sincronizar os saves.', reason);
+      notify(
+        'error',
+        describeFor(game, getErrorMessage(reason, 'Não foi possível sincronizar os saves.')),
+      );
+      return;
+    }
+    if (launching) {
+      await launch(game);
     }
   };
 
@@ -217,6 +258,11 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     progress,
     runs,
     notice,
+    savesConflict,
+    showSavesConflict: (game: Game, conflict: SavesConflict) =>
+      setSavesConflict({ game, conflict, launching: false }),
+    closeSavesConflict: () => setSavesConflict(null),
+    resolveSaves,
     getRunState,
     canLaunch,
     launch,

@@ -487,19 +487,21 @@ class LegendarySession {
     }
   }
 
-  async executeCommands(commands, { readResult, describeFailure }) {
+  // "onStep" roda antes do primeiro comando e depois de cada um, com o perfil ainda montado.
+  async executeCommands(commands, { readResult, describeFailure, onStep, env }) {
     let profilePath;
     let commandError;
     try {
       profilePath = await this.prepareProfile({ restoreCredentials: true });
       const binaryPath = await this.getBinaryPath();
       const outputs = [];
+      await onStep?.(profilePath, 0);
       for (const args of commands) {
         try {
           outputs.push(
             await execFileAsync(binaryPath, args, {
               cwd: profilePath,
-              env: { ...process.env, LEGENDARY_CONFIG_PATH: profilePath },
+              env: { ...process.env, ...env, LEGENDARY_CONFIG_PATH: profilePath },
               timeout: 180000,
               maxBuffer: 32 * 1024 * 1024,
               windowsHide: true,
@@ -509,11 +511,18 @@ class LegendarySession {
           commandError = { command: args[0], error };
           break;
         }
+        await onStep?.(profilePath, outputs.length);
       }
       await this.storeCredentialsFromProfile(profilePath);
       const stdout = outputs.map((result) => result.stdout);
       const result =
-        readResult && !commandError ? await readResult(stdout, profilePath) : stdout;
+        readResult && !commandError
+          ? await readResult(
+              stdout,
+              profilePath,
+              outputs.map((output) => output.stderr),
+            )
+          : stdout;
       await this.persistNonSecretCache(profilePath);
       if (commandError) {
         if (describeFailure) {

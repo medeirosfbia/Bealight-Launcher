@@ -44,7 +44,8 @@ const { ensureFakeLauncher } = require('./epic/fake-launcher');
 const { getGameFixes } = require('./epic/game-fixes');
 const { GameMonitor } = require('./epic/game-monitor');
 const { launchEpicGame } = require('./epic/launch');
-const { getUninstallOptions, uninstallEpicGame } = require('./epic/uninstall');
+const { getUninstallOptions, isGameOpen, uninstallEpicGame } = require('./epic/uninstall');
+const { CloudSaves } = require('./epic/cloud-saves');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
 const { fillPortraitCovers, syncEpicLibrary } = require('./epic/library');
@@ -81,6 +82,7 @@ const { StoreViews } = require('./stores');
 
 let database;
 let epicSession;
+let cloudSaves;
 let gameMonitor;
 let steamAccount;
 const launchHistoryIds = new Map();
@@ -282,7 +284,10 @@ function registerIpcHandlers(userDataPath) {
   );
   ipcMain.handle('epic:cancelLogin', () => epicSession.cancelLogin());
   ipcMain.handle('epic:syncLibrary', synchronizeEpic);
-  ipcMain.handle('epic:disconnect', () => epicSession.disconnect());
+  ipcMain.handle('epic:disconnect', async () => {
+    await epicSession.disconnect();
+    cloudSaves.forgetAccount();
+  });
   ipcMain.handle('epic:cancelGameOperation', () => epicSession.cancelGameOperation());
   ipcMain.handle('epic:getGameDetails', async (_event, gameId) => {
     const details = await getEpicGameDetails(
@@ -299,9 +304,22 @@ function registerIpcHandlers(userDataPath) {
   ipcMain.handle('epic:getInstallOptions', (_event, gameId) =>
     getInstallOptions(database, app.getPath('home'), getEpicGame(gameId)),
   );
-  ipcMain.handle('epic:saveGameSettings', (_event, gameId, settings) =>
-    saveGameSettings(database, app.getPath('home'), getEpicGame(gameId), settings),
+  ipcMain.handle('epic:saveGameSettings', async (_event, gameId, settings) => {
+    await saveGameSettings(database, app.getPath('home'), getEpicGame(gameId), settings);
+    cloudSaves.forgetFolder(gameId);
+  });
+  ipcMain.handle('epic:getSaves', (_event, gameId) => cloudSaves.getStatus(getEpicGame(gameId)));
+  ipcMain.handle('epic:syncSaves', (_event, gameId, choice) =>
+    cloudSaves.sync(getEpicGame(gameId), { choice }),
   );
+  ipcMain.handle('epic:setSavesAuto', (_event, gameId, auto) =>
+    cloudSaves.setAuto(getEpicGame(gameId).id, auto),
+  );
+  ipcMain.handle('epic:openSaveBackups', async (_event, gameId) => {
+    if (await shell.openPath(cloudSaves.getBackupPath(getEpicGame(gameId)))) {
+      throw new Error('Não foi possível abrir a pasta das cópias.');
+    }
+  });
   ipcMain.handle('app:getDiskSpace', (_event, directory) =>
     getDiskSpace(assertDirectoryPath(directory)),
   );
@@ -349,9 +367,15 @@ function registerIpcHandlers(userDataPath) {
     }
     return result;
   });
-  ipcMain.handle('epic:getUninstallOptions', (_event, gameId) =>
-    getUninstallOptions(database, app.getPath('home'), getEpicGame(gameId)),
-  );
+  ipcMain.handle('epic:getUninstallOptions', async (_event, gameId) => {
+    const game = getEpicGame(gameId);
+    const saves = await cloudSaves.getStatus(game);
+    return {
+      ...(await getUninstallOptions(database, app.getPath('home'), game)),
+      // Vale para jogos com nuvem cujo progresso mais novo ainda só existe aqui.
+      savesOnlyHere: saves.supported && (saves.pending || saves.syncedAt === null),
+    };
+  });
   ipcMain.handle('epic:uninstallGame', (_event, gameId, choice) =>
     uninstallEpicGame(
       database,
@@ -387,10 +411,16 @@ function registerIpcHandlers(userDataPath) {
     });
     recordLaunch(game.id);
   });
-  ipcMain.handle('epic:launchGame', async (_event, gameId) => {
+  ipcMain.handle('epic:launchGame', async (_event, gameId, options) => {
     const game = getEpicGame(gameId);
     if (!game.installed || game.installed_by) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
+    }
+    if (options?.skipSaves !== true) {
+      const conflict = await syncSavesBeforeLaunch(game);
+      if (conflict) {
+        return { cancelled: true, conflict };
+      }
     }
     await launchEpicGame(epicSession, gameMonitor, game, async () => {
       const command = await getLaunchCommand(database, app.getPath('home'), game);
@@ -409,6 +439,80 @@ function registerIpcHandlers(userDataPath) {
     launchHistoryIds.set(game.id, recordLaunch(game.id));
     return { cancelled: false };
   });
+}
+
+function sendSavesMessage(game, type, text) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('epic:savesMessage', { type, text: `${game.title}: ${text}` });
+  }
+}
+
+// Baixa o progresso de outro computador antes de abrir. Sem conexão, o jogo abre assim mesmo;
+// só um conflito impede, porque jogar por cima dele pioraria a situação.
+async function syncSavesBeforeLaunch(game) {
+  const { supported, auto } = await cloudSaves.getStatus(game);
+  if (!supported || !auto || gameMonitor.isRunning(game.id)) {
+    return null;
+  }
+  try {
+    const result = await cloudSaves.sync(game);
+    if (result.state === 'downloaded') {
+      sendSavesMessage(game, 'success', 'saves da nuvem baixados.');
+    }
+    return result.state === 'conflict' ? result : null;
+  } catch (error) {
+    console.error('Não foi possível sincronizar os saves antes do jogo.', error);
+    sendSavesMessage(game, 'error', `aberto sem sincronizar os saves. ${error.message}`);
+    return null;
+  }
+}
+
+async function syncSavesAfterGame(gameId) {
+  const game = getEpicGame(gameId);
+  const { supported, auto, pending, syncedAt } = await cloudSaves.getStatus(game);
+  if (!supported || !auto || (syncedAt !== null && !pending)) {
+    return;
+  }
+  try {
+    const { state } = await cloudSaves.sync(game, { waitClosed: true });
+    if (state === 'uploaded') {
+      sendSavesMessage(game, 'success', 'saves enviados para a nuvem.');
+    } else if (state === 'conflict') {
+      sendSavesMessage(
+        game,
+        'error',
+        'os saves daqui e os da nuvem são diferentes. Escolha quais manter na página do jogo.',
+      );
+    }
+  } catch (error) {
+    console.error('Não foi possível enviar os saves depois do jogo.', error);
+    sendSavesMessage(game, 'error', `os saves não foram enviados para a nuvem. ${error.message}`);
+  }
+}
+
+// Envia o que ficou para trás se o app foi fechado antes do jogo.
+async function syncPendingSaves() {
+  const { connected } = await epicSession.getStatus();
+  const games = database
+    .prepare(
+      `SELECT g.id FROM games g JOIN epic_saves s ON s.game_id = g.id
+       WHERE g.platform = 'epic' AND g.is_dlc = 0 AND g.installed = 1
+         AND g.installed_by IS NULL AND s.synced_at IS NOT NULL`,
+    )
+    .all();
+  for (const { id } of connected ? games : []) {
+    const game = getEpicGame(id);
+    const prefix = await getSavesPrefix(game);
+    // Um jogo aberto antes de o app fechar pode ainda estar gravando.
+    if (!(await isGameOpen(game, prefix))) {
+      await syncSavesAfterGame(id);
+    }
+  }
+}
+
+async function getSavesPrefix(game) {
+  const options = await getInstallOptions(database, app.getPath('home'), game);
+  return options.usesWine ? options.winePrefix : null;
 }
 
 function registerSteamHandlers() {
@@ -647,6 +751,19 @@ if (!startedByInstaller && app.requestSingleInstanceLock()) {
       safeStorage,
       getBinaryPath: async () => (await ensureLegendary(userDataPath)).path,
     });
+    cloudSaves = new CloudSaves({
+      database,
+      session: epicSession,
+      userDataPath,
+      home: app.getPath('home'),
+      getPrefix: getSavesPrefix,
+      isGameOpen,
+      onChange: (gameId) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('epic:savesChanged', gameId);
+        }
+      },
+    });
     await epicSession.clearLeftovers().catch((error) =>
       console.error('Não foi possível limpar a sessão Epic anterior.', error),
     );
@@ -660,6 +777,13 @@ if (!startedByInstaller && app.requestSingleInstanceLock()) {
           .prepare('UPDATE launch_history SET success = 0, error_message = ? WHERE id = ?')
           .run(run.message, launchHistoryIds.get(run.gameId));
       }
+      // Só os jogos que chegaram a abrir têm uma entrada aqui.
+      const finished = run.state === 'failed' || run.state === 'ended';
+      if (finished && database && launchHistoryIds.delete(run.gameId)) {
+        void syncSavesAfterGame(run.gameId).catch((error) =>
+          console.error('Não foi possível conferir os saves depois do jogo.', error),
+        );
+      }
     });
     steamAccount = new SteamAccount({ userDataPath, safeStorage });
     registerIpcHandlers(userDataPath);
@@ -671,6 +795,11 @@ if (!startedByInstaller && app.requestSingleInstanceLock()) {
       console.error('Não foi possível carregar as capas verticais.', error);
     }
     createWindow();
+    mainWindow.webContents.once('did-finish-load', () => {
+      void syncPendingSaves().catch((error) =>
+        console.error('Não foi possível conferir os saves pendentes.', error),
+      );
+    });
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -683,8 +812,9 @@ if (!startedByInstaller && app.requestSingleInstanceLock()) {
     if (epicSession && !closingEpicSession) {
       event.preventDefault();
       closingEpicSession = true;
-      void epicSession
+      void cloudSaves
         .close()
+        .then(() => epicSession.close())
         .catch((error) => console.error('Não foi possível encerrar a sessão Epic.', error))
         .finally(() => app.quit());
       return;

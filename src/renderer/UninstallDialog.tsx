@@ -4,6 +4,8 @@ import { getErrorMessage } from './errors';
 export interface UninstallOptions {
   winePrefix: string | null;
   prefixState: 'removable' | 'shared' | 'missing';
+  // O progresso mais novo ainda não está na nuvem.
+  savesOnlyHere: boolean;
 }
 
 export interface UninstallChoice {
@@ -59,6 +61,12 @@ export function UninstallDialog({ game, onClose, onUninstall }: Props) {
       )}
 
       {!options && !error && <p>Carregando opções…</p>}
+      {options?.savesOnlyHere && (
+        <p className="notice warning" role="status">
+          Os saves mais novos deste jogo ainda não estão na nuvem. Sincronize na página do jogo
+          antes de desinstalar{options.prefixState === 'removable' ? ' e remover o prefixo' : ''}.
+        </p>
+      )}
       {options?.prefixState === 'removable' && (
         <label className="checkbox-field uninstall-option">
           <input

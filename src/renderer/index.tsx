@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/hanken-grotesk/wght.css';
 import { AccountsPage } from './AccountsPage';
+import { SavesConflictDialog } from './CloudSaves';
 import { CollectionDialog, type CollectionDialogTarget } from './CollectionDialog';
 import { CollectionsPage } from './CollectionsPage';
 import { GameDialogs, type GameDialog } from './GameDialogs';
@@ -303,6 +304,7 @@ function App() {
             labels={labels}
             onSkipSuggestion={toggleSkipSuggestion}
             onNote={saveNote}
+            notify={notify}
             onCollections={(game) => setCollectionDialog({ kind: 'game', game })}
             onLabel={openLabel}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
@@ -396,6 +398,24 @@ function App() {
             }
           }}
           onClose={() => setCollectionDialog(null)}
+        />
+      )}
+      {actions.savesConflict && (
+        <SavesConflictDialog
+          key={`${actions.savesConflict.game.id}-${actions.savesConflict.conflict.local.id}`}
+          game={actions.savesConflict.game}
+          conflict={actions.savesConflict.conflict}
+          onPlayAnyway={
+            actions.savesConflict.launching
+              ? () => {
+                  const { game } = actions.savesConflict!;
+                  actions.closeSavesConflict();
+                  void actions.launch(game, true);
+                }
+              : null
+          }
+          onChoose={(choice) => void actions.resolveSaves(choice)}
+          onClose={actions.closeSavesConflict}
         />
       )}
       {dialog && (

@@ -1429,6 +1429,61 @@ strong {
   margin-top: 12px;
 }
 
+.cloud-saves {
+  display: grid;
+  gap: 8px;
+  max-width: 68ch;
+  margin-bottom: 36px;
+}
+
+.cloud-saves > p {
+  color: var(--text-soft);
+}
+
+.cloud-saves > .cloud-saves-error {
+  color: var(--yellow);
+}
+
+.cloud-saves-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 6px;
+}
+
+.saves-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.saves-options button {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--base);
+  text-align: left;
+}
+
+.saves-options button:hover {
+  border-color: var(--accent);
+  background: var(--surface-high);
+}
+
+.saves-options span {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+
+.saves-options .saves-newer {
+  color: var(--accent);
+}
+
 .game-description {
   max-width: 68ch;
   color: color-mix(in srgb, var(--text) 82%, var(--base));
@@ -1910,6 +1965,10 @@ strong {
 
 .install-dialog .notice {
   margin: 0;
+}
+
+.install-dialog .notice.warning {
+  background: var(--surface-high);
 }
 
 .install-dialog header {

@@ -75,6 +75,7 @@ interface Props {
   gameId: number;
   connected: boolean;
   installed: boolean;
+  byHeroic: boolean;
   installPath: string | null;
   measured: GameSize | undefined;
   fallbackDescription: string | null;
@@ -85,6 +86,7 @@ export function EpicGameDetails({
   gameId,
   connected,
   installed,
+  byHeroic,
   installPath,
   measured,
   fallbackDescription,
@@ -164,7 +166,7 @@ export function EpicGameDetails({
     ['Gêneros', details?.tags.map(formatTag).join(', ')],
     ['Conquistas', details?.achievements?.toLocaleString('pt-BR')],
     ['Salvamento na nuvem', details && (details.cloudSaves
-      ? 'O jogo tem, mas o Bealight ainda não envia os saves'
+      ? byHeroic ? 'Sim. Confira no Heroic se a sincronização está ligada' : 'Sim'
       : 'Não informado')],
     ['Jogar offline', details && details.offline !== null
       ? details.offline ? 'Sim' : 'Não'
