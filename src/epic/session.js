@@ -16,9 +16,11 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
 const { execFile } = require('node:child_process');
+const { describeInstallFailure, parseInstallPercent } = require('./install-output');
 
 const execFileAsync = promisify(execFile);
 const TMPFS_MAGIC = 0x01021994;
+const CANCEL_TIMEOUT_MS = 30000;
 
 function validateUserData(data) {
   if (
@@ -217,6 +219,9 @@ class LegendarySession {
 
   async persistNonSecretCache(profilePath) {
     await mkdir(this.cacheDirectory, { recursive: true, mode: 0o700 });
+    // tmp guarda o progresso de downloads interrompidos; ao terminar, o Legendary
+    // apaga o arquivo, e a cópia antiga não pode sobreviver no cache.
+    await rm(path.join(this.cacheDirectory, 'tmp'), { recursive: true, force: true });
     const entries = await readdir(profilePath);
     for (const name of entries) {
       if (name === 'user.json' || name === 'user.json.lock') {
@@ -423,7 +428,14 @@ class LegendarySession {
     return output[0];
   }
 
+  async waitForCommands() {
+    while (this.commandOperation) {
+      await this.commandOperation.catch(() => {});
+    }
+  }
+
   async runCommands(commands) {
+    await this.waitForCommands();
     if (this.busy) {
       throw new Error('Outra operação Epic já está em andamento.');
     }
@@ -476,83 +488,121 @@ class LegendarySession {
     }
   }
 
-  async runGameCommand(args, reportProgress) {
+  async runGameCommand(args, reportProgress, extraEnv = {}) {
+    if (this.activeGameOperation) {
+      throw new Error('Outra operação Epic já está em andamento.');
+    }
+    const state = { child: null, cancelled: false, ownsProcessGroup: false };
+    this.activeGameOperation = state;
+    const operation = this.startGameCommand(args, reportProgress, state, extraEnv);
+    this.gameOperation = operation;
+    try {
+      return await operation;
+    } finally {
+      this.gameOperation = null;
+      this.activeGameOperation = null;
+    }
+  }
+
+  async startGameCommand(args, reportProgress, state, extraEnv) {
+    await this.waitForCommands();
+    if (state.cancelled) {
+      return { cancelled: true };
+    }
     if (this.busy) {
       throw new Error('Outra operação Epic já está em andamento.');
     }
     this.busy = true;
-    const state = { child: null, cancelled: false };
-    const operation = this.executeGameCommand(args, reportProgress, state);
-    this.gameOperation = operation;
-    this.activeGameOperation = state;
     try {
-      return await operation;
+      return await this.executeGameCommand(args, reportProgress, state, extraEnv);
     } finally {
-      if (this.gameOperation === operation) {
-        this.gameOperation = null;
-        this.activeGameOperation = null;
-      }
       this.busy = false;
     }
   }
 
-  async executeGameCommand(args, reportProgress, state) {
+  async executeGameCommand(args, reportProgress, state, extraEnv) {
     let profilePath;
     try {
       profilePath = await this.prepareProfile({ restoreCredentials: true });
-      if (state.cancelled) {
-        return { cancelled: true };
-      }
       const binaryPath = await this.getBinaryPath();
       if (state.cancelled) {
         return { cancelled: true };
       }
-      const isLaunch = args[0] === 'launch';
+      const isInstall = args[0] === 'install';
+      // O download roda em processos filhos do Legendary. Um grupo próprio permite
+      // interromper todos eles, como o Ctrl+C faz no terminal.
+      state.ownsProcessGroup = isInstall && this.platform !== 'win32';
       const child = spawn(binaryPath, args, {
         cwd: profilePath,
-        env: { ...process.env, LEGENDARY_CONFIG_PATH: profilePath },
-        stdio: isLaunch ? ['ignore', 'ignore', 'ignore'] : ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, ...extraEnv, LEGENDARY_CONFIG_PATH: profilePath },
+        stdio: isInstall ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'],
+        detached: state.ownsProcessGroup,
         windowsHide: true,
       });
       state.child = child;
 
       let output = '';
       let lastPercent = null;
-      const collectProgress = (chunk) => {
-        output = `${output}${chunk}`.slice(-2048);
-        const percentages = [...output.matchAll(/(\d{1,3}(?:\.\d+)?)%/g)]
-          .map((match) => Number(match[1]))
-          .filter((percent) => percent >= 0 && percent <= 100);
-        const percent = percentages.at(-1);
-        if (percent !== undefined && percent !== lastPercent) {
+      const collectOutput = (chunk) => {
+        output = `${output}${chunk}`.slice(-16384);
+        const percent = parseInstallPercent(output);
+        if (percent !== null && percent !== lastPercent) {
           lastPercent = percent;
           reportProgress({ percent });
         }
       };
-      if (!isLaunch) {
-        child.stdout.setEncoding('utf8').on('data', collectProgress);
-        child.stderr.setEncoding('utf8').on('data', collectProgress);
+      if (isInstall) {
+        child.stdout.setEncoding('utf8').on('data', collectOutput);
+        child.stderr.setEncoding('utf8').on('data', collectOutput);
       }
 
       const result = await new Promise((resolve) => {
         child.once('error', (error) => resolve({ error }));
         child.once('close', (code, signal) => resolve({ code, signal }));
       });
+      clearTimeout(state.killTimer);
+
+      // Mesmo em falha ou cancelamento o Legendary pode ter renovado a sessão e
+      // salvo o ponto de retomada do download.
+      const succeeded = !state.cancelled && !result.error && result.code === 0;
+      try {
+        await this.storeCredentialsFromProfile(profilePath);
+        await this.persistNonSecretCache(profilePath);
+      } catch (error) {
+        if (succeeded) {
+          throw error;
+        }
+        console.error('Não foi possível preservar o estado do Legendary.', error);
+      }
+
       if (state.cancelled) {
         return { cancelled: true };
       }
-      if (result.error || result.code !== 0) {
-        throw new Error(
-          args[0] === 'install'
-            ? 'A instalação Epic falhou. Verifique o espaço em disco e tente novamente.'
-            : 'Não foi possível iniciar o jogo Epic.',
-        );
+      if (isInstall) {
+        // O Legendary também termina com código 0 em alguns casos sem instalar.
+        if (!succeeded || !(await this.isInstalled(profilePath, args[1]))) {
+          throw new Error(describeInstallFailure(output));
+        }
+      } else if (!succeeded) {
+        throw new Error('Não foi possível iniciar o jogo Epic.');
       }
-      await this.storeCredentialsFromProfile(profilePath);
-      await this.persistNonSecretCache(profilePath);
       return { cancelled: false };
     } finally {
       await this.cleanupProfile(profilePath);
+    }
+  }
+
+  async isInstalled(profilePath, appName) {
+    try {
+      const installed = JSON.parse(
+        await readFile(path.join(profilePath, 'installed.json'), 'utf8'),
+      );
+      return Object.hasOwn(installed, appName);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return false;
+      }
+      throw error;
     }
   }
 
@@ -561,12 +611,32 @@ class LegendarySession {
     if (!state) {
       return;
     }
-    state.cancelled = true;
-    if (state.child && state.child.exitCode === null) {
-      state.child.kill('SIGINT');
+    if (!state.cancelled) {
+      state.cancelled = true;
+      this.signalGameProcess(state, 'SIGINT');
+      state.killTimer = setTimeout(
+        () => this.signalGameProcess(state, 'SIGKILL'),
+        CANCEL_TIMEOUT_MS,
+      );
     }
-    if (this.gameOperation) {
-      await this.gameOperation.catch(() => {});
+    await this.gameOperation?.catch(() => {});
+    clearTimeout(state.killTimer);
+  }
+
+  signalGameProcess({ child, ownsProcessGroup }, signal) {
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) {
+      return;
+    }
+    if (!ownsProcessGroup) {
+      child.kill(signal);
+      return;
+    }
+    try {
+      process.kill(-child.pid, signal);
+    } catch (error) {
+      if (error.code !== 'ESRCH') {
+        throw error;
+      }
     }
   }
 

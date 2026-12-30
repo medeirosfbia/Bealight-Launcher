@@ -10,7 +10,14 @@ contextBridge.exposeInMainWorld('biblioteca', {
   cancelEpicLogin: () => ipcRenderer.invoke('epic:cancelLogin'),
   syncEpicLibrary: () => ipcRenderer.invoke('epic:syncLibrary'),
   disconnectEpic: () => ipcRenderer.invoke('epic:disconnect'),
-  installEpicGame: (gameId) => ipcRenderer.invoke('epic:installGame', gameId),
+  getEpicGameDetails: (gameId) => ipcRenderer.invoke('epic:getGameDetails', gameId),
+  getEpicGameSize: (gameId) => ipcRenderer.invoke('epic:getGameSize', gameId),
+  getEpicInstallOptions: (gameId) => ipcRenderer.invoke('epic:getInstallOptions', gameId),
+  saveEpicGameSettings: (gameId, settings) =>
+    ipcRenderer.invoke('epic:saveGameSettings', gameId, settings),
+  getDiskSpace: (directory) => ipcRenderer.invoke('app:getDiskSpace', directory),
+  chooseDirectory: (directory) => ipcRenderer.invoke('app:chooseDirectory', directory),
+  installEpicGame: (gameId, choice) => ipcRenderer.invoke('epic:installGame', gameId, choice),
   launchEpicGame: (gameId) => ipcRenderer.invoke('epic:launchGame', gameId),
   cancelEpicGameOperation: () => ipcRenderer.invoke('epic:cancelGameOperation'),
   onEpicGameProgress: (listener) => {

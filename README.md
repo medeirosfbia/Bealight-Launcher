@@ -67,6 +67,15 @@ histórico; também oferece atualização manual.
   página de cada jogo Epic permite instalar, acompanhar o progresso, cancelar
   a instalação e iniciar jogos já instalados. A integração Steam ainda não
   executa instalações ou inicializações.
+- A tela de detalhes combina três fontes: os metadados do Legendary, o tamanho
+  informado por `legendary info` (guardado por versão do jogo) e a página pública
+  da loja Epic (`store-content.ak.epicgames.com`, guardada por 7 dias). Essa
+  última não é uma API documentada e não cobre todos os jogos; sem ela, a tela
+  mostra só os dados locais.
+- Ao instalar, um diálogo mostra os tamanhos e permite escolher a pasta, o
+  prefixo do Wine e a versão do Proton (as do Steam e do Heroic são detectadas).
+  No Linux, os jogos abrem com o `umu-run`, do umu-launcher, que precisa estar
+  instalado no sistema.
 - A opção “Desconectar neste dispositivo” remove somente a credencial local
   cifrada para permitir testar novamente o login; jogos sincronizados e
   histórico local são preservados.
@@ -81,8 +90,8 @@ histórico; também oferece atualização manual.
 O código já contém um fluxo de login. Antes de considerá-lo pronto para
 distribuição, é preciso concluir estes itens:
 
-- [ ] Mostrar o aviso de risco e pedir confirmação do usuário antes de iniciar o
-  login. Hoje o aviso aparece em Configurações, mas não há confirmação.
+- [x] Mostrar o aviso de risco. Ele aparece no card “Epic Games”, em
+  Configurações, junto ao botão de conexão. Não há confirmação extra.
 - [ ] Resolver o armazenamento dos tokens, que o Legendary grava em texto puro no
   `user.json`. Hoje o app cifra a credencial persistente com `safeStorage`, mas
   o `user.json` ainda existe em texto puro, em tmpfs privado, durante as

@@ -1,8 +1,18 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { listGames, openDatabase } = require('./database');
 const { getExternalLinkUrl } = require('./external-links');
+const { getEpicGameDetails, getEpicGameSize } = require('./epic/details');
+const {
+  assertDirectoryPath,
+  getDiskSpace,
+  getInstallDirectory,
+  getInstallOptions,
+  getLaunchCommand,
+  saveGameSettings,
+  saveInstallDirectory,
+} = require('./epic/install-options');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
 const { syncEpicLibrary } = require('./epic/library');
@@ -196,10 +206,49 @@ function registerIpcHandlers(userDataPath) {
   ipcMain.handle('epic:syncLibrary', () => syncEpicLibrary(database, epicSession));
   ipcMain.handle('epic:disconnect', () => epicSession.disconnect());
   ipcMain.handle('epic:cancelGameOperation', () => epicSession.cancelGameOperation());
-  ipcMain.handle('epic:installGame', async (event, gameId) => {
+  ipcMain.handle('epic:getGameDetails', async (_event, gameId) => {
+    const details = await getEpicGameDetails(
+      database,
+      epicSession.cacheDirectory,
+      getEpicGame(gameId),
+    );
+    const disk = await getDiskSpace(getInstallDirectory(database, app.getPath('home')));
+    return { ...details, freeSpace: disk.free };
+  });
+  ipcMain.handle('epic:getGameSize', (_event, gameId) =>
+    getEpicGameSize(database, epicSession, getEpicGame(gameId)),
+  );
+  ipcMain.handle('epic:getInstallOptions', (_event, gameId) =>
+    getInstallOptions(database, app.getPath('home'), getEpicGame(gameId)),
+  );
+  ipcMain.handle('epic:saveGameSettings', (_event, gameId, settings) =>
+    saveGameSettings(database, app.getPath('home'), getEpicGame(gameId), settings),
+  );
+  ipcMain.handle('app:getDiskSpace', (_event, directory) =>
+    getDiskSpace(assertDirectoryPath(directory)),
+  );
+  ipcMain.handle('app:chooseDirectory', async (_event, currentDirectory) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      defaultPath: assertDirectoryPath(currentDirectory),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+  ipcMain.handle('epic:installGame', async (event, gameId, choice) => {
     const game = getEpicGame(gameId);
+    const installDirectory = assertDirectoryPath(choice?.installDirectory);
+    await saveGameSettings(database, app.getPath('home'), game, choice);
+    saveInstallDirectory(database, installDirectory);
     const result = await epicSession.runGameCommand(
-      ['install', game.external_id, '--skip-sdl', '--skip-dlcs'],
+      [
+        'install',
+        game.external_id,
+        '--yes',
+        '--skip-sdl',
+        '--skip-dlcs',
+        '--base-path',
+        installDirectory,
+      ],
       (progress) => {
         if (!event.sender.isDestroyed()) {
           event.sender.send('epic:gameProgress', { gameId, ...progress });
@@ -224,7 +273,8 @@ function registerIpcHandlers(userDataPath) {
     if (!game.installed) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
     }
-    const result = await epicSession.runGameCommand(['launch', game.external_id], () => {});
+    const { args, env } = await getLaunchCommand(database, app.getPath('home'), game);
+    const result = await epicSession.runGameCommand(args, () => {}, env);
     if (!result.cancelled) {
       database
         .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
@@ -240,7 +290,7 @@ function getEpicGame(id) {
   }
   const game = database
     .prepare(
-      `SELECT id, external_id, installed, is_dlc
+      `SELECT id, external_id, title, installed, is_dlc
        FROM games
        WHERE id = ? AND platform = 'epic'`,
     )

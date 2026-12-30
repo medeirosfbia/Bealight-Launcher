@@ -84,6 +84,31 @@ const migrations = [
       `CREATE INDEX IF NOT EXISTS idx_access_type ON access_records(access_type)`,
     ],
   },
+  {
+    version: 2,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS epic_game_details (
+        game_id INTEGER PRIMARY KEY,
+        store_json TEXT,
+        store_checked_at TEXT,
+        download_size INTEGER,
+        disk_size INTEGER,
+        size_version TEXT,
+        FOREIGN KEY (game_id) REFERENCES games(id)
+      )`,
+    ],
+  },
+  {
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS epic_game_settings (
+        game_id INTEGER PRIMARY KEY,
+        wine_prefix TEXT NOT NULL,
+        proton_path TEXT NOT NULL,
+        FOREIGN KEY (game_id) REFERENCES games(id)
+      )`,
+    ],
+  },
 ];
 
 const gameSections = new Set([

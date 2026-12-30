@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   color: #e5e7eb;
   background: #111827;
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -129,7 +130,7 @@ button {
 
 .game-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
 }
 
@@ -160,8 +161,9 @@ button {
 
 .game-card img,
 .cover-placeholder {
+  display: block;
   width: 100%;
-  aspect-ratio: 460 / 215;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   background: #1d2941;
 }
@@ -212,7 +214,7 @@ button {
 
 .game-detail-cover {
   width: 100%;
-  aspect-ratio: 460 / 215;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   border-radius: 10px;
   background: #1d2941;
@@ -249,6 +251,209 @@ button {
 .game-action-message {
   margin-top: 16px;
   color: #f3d79a;
+}
+
+.game-extra {
+  display: grid;
+  gap: 22px;
+  padding: 24px;
+  border: 1px solid #29364d;
+  border-radius: 14px;
+  background: rgba(11, 16, 32, 0.82);
+}
+
+.game-extra h4 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.game-extra p {
+  margin: 0;
+}
+
+.game-extra .game-description {
+  max-width: 80ch;
+}
+
+.game-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+}
+
+.game-facts dt {
+  margin-bottom: 4px;
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.game-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.size-error {
+  color: #f3d79a;
+  font-size: 14px;
+}
+
+.requirements {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.requirements th,
+.requirements td {
+  padding: 9px 12px 9px 0;
+  border-bottom: 1px solid #29364d;
+  text-align: left;
+  vertical-align: top;
+}
+
+.requirements th {
+  color: #9ca3af;
+  font-weight: 500;
+}
+
+.install-dialog {
+  width: min(620px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 24px;
+  overflow-y: auto;
+  border: 1px solid #34425a;
+  border-radius: 14px;
+  color: #e5e7eb;
+  background: #111a2c;
+}
+
+.install-dialog[open] {
+  display: grid;
+  gap: 20px;
+}
+
+.install-dialog::backdrop {
+  background: rgba(3, 7, 18, 0.7);
+}
+
+.install-dialog p {
+  margin: 0;
+}
+
+.install-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+}
+
+.install-dialog header img,
+.install-dialog header .cover-placeholder {
+  flex: 0 0 120px;
+  width: 120px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.install-dialog h3 {
+  margin: 4px 0 0;
+  font-size: 22px;
+}
+
+.install-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.install-dialog summary {
+  cursor: pointer;
+}
+
+.dialog-field {
+  display: grid;
+  gap: 6px;
+  color: #aeb8ca;
+  font-size: 14px;
+}
+
+.dialog-field input,
+.dialog-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid #34425a;
+  border-radius: 8px;
+  color: #e5e7eb;
+  background: #0b1020;
+  font: inherit;
+}
+
+.dialog-field input:disabled {
+  opacity: 0.6;
+}
+
+.folder-field {
+  display: flex;
+  gap: 8px;
+}
+
+.folder-field button {
+  flex: 0 0 auto;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.wine-options {
+  display: grid;
+  gap: 14px;
+}
+
+details .wine-options {
+  margin-top: 14px;
+}
+
+.install-dialog .disk-space {
+  margin-top: 8px;
+  color: #aeb8ca;
+  font-size: 13px;
+}
+
+.dialog-warning {
+  color: #f3d79a;
+  font-size: 14px;
+}
+
+.disk-space + .dialog-warning {
+  margin-top: 6px;
+}
+
+.primary-button {
+  min-height: 42px;
+  padding: 10px 20px;
+  border: 1px solid #5b8def;
+  border-radius: 9px;
+  color: #fff;
+  background: #2f62c9;
+  cursor: pointer;
+}
+
+.primary-button:not(:disabled):hover {
+  background: #3b72df;
+}
+
+.primary-button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .game-card-open:focus-visible {
@@ -363,6 +568,10 @@ button {
 }
 
 .secondary-button:focus-visible,
+.primary-button:focus-visible,
+.dialog-field input:focus-visible,
+.dialog-field select:focus-visible,
+.install-dialog summary:focus-visible,
 .link-button:focus-visible,
 .sidebar button:focus-visible,
 .search-field input:focus-visible,

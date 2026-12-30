@@ -1,5 +1,18 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Cover } from './Cover';
+import {
+  EpicGameDetails,
+  type EpicGameDetailsData,
+  type EpicGameSize,
+} from './EpicGameDetails';
+import { getErrorMessage } from './errors';
+import {
+  InstallDialog,
+  type InstallChoice,
+  type InstallOptions,
+  type WineSettings,
+} from './InstallDialog';
 import './index.css';
 
 interface LibraryStatus {
@@ -104,7 +117,13 @@ declare global {
       cancelEpicLogin: () => Promise<void>;
       syncEpicLibrary: () => Promise<EpicSyncResult>;
       disconnectEpic: () => Promise<void>;
-      installEpicGame: (gameId: number) => Promise<{
+      getEpicGameDetails: (gameId: number) => Promise<EpicGameDetailsData>;
+      getEpicGameSize: (gameId: number) => Promise<EpicGameSize | null>;
+      getEpicInstallOptions: (gameId: number) => Promise<InstallOptions>;
+      saveEpicGameSettings: (gameId: number, settings: WineSettings) => Promise<void>;
+      getDiskSpace: (directory: string) => Promise<{ free: number; total: number }>;
+      chooseDirectory: (directory: string) => Promise<string | null>;
+      installEpicGame: (gameId: number, choice: InstallChoice) => Promise<{
         cancelled: boolean;
         warning?: string;
       }>;
@@ -142,6 +161,7 @@ function App() {
   const [gameProgress, setGameProgress] = useState<number | null>(null);
   const [gameActionError, setGameActionError] = useState<string | null>(null);
   const [gameActionMessage, setGameActionMessage] = useState<string | null>(null);
+  const [gameDialog, setGameDialog] = useState<'install' | 'settings' | null>(null);
   const loginMonitor = useRef(0);
   const initialEpicSync = useRef(false);
 
@@ -187,6 +207,10 @@ function App() {
       .finally(() => setLoadingGames(false));
   }, [section, search, libraryRefresh]);
 
+  const showEpicDetails =
+    Boolean(window.biblioteca) &&
+    selectedGame?.platform.toLowerCase() === 'epic' &&
+    !selectedGame.is_dlc;
   const isLibrarySection = section in sectionFilters;
 
   const synchronizeEpicLibrary = async () => {
@@ -204,9 +228,7 @@ function App() {
     } catch (error) {
       console.error('Não foi possível sincronizar a biblioteca Epic.', error);
       setEpicError(
-        error instanceof Error
-          ? error.message
-          : 'Não foi possível sincronizar a biblioteca Epic.',
+        getErrorMessage(error, 'Não foi possível sincronizar a biblioteca Epic.'),
       );
       setEpicMessage('A conta está conectada, mas a sincronização não foi concluída.');
       setEpicOperation(null);
@@ -261,7 +283,7 @@ function App() {
         console.error('Não foi possível verificar o login Epic.', error);
         setEpicLoginStarted(false);
         setEpicError(
-          error instanceof Error ? error.message : 'Não foi possível verificar o login Epic.',
+          getErrorMessage(error, 'Não foi possível verificar o login Epic.'),
         );
         return;
       }
@@ -275,7 +297,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (section !== 'settings' && section !== 'epic') {
+    if (section !== 'settings' && section !== 'epic' && section !== 'game') {
       return;
     }
     if (!window.biblioteca) {
@@ -311,7 +333,7 @@ function App() {
         console.error('Não foi possível consultar a conexão Epic.', error);
         setEpicConnected(false);
         setEpicError(
-          error instanceof Error ? error.message : 'Não foi possível consultar a conexão Epic.',
+          getErrorMessage(error, 'Não foi possível consultar a conexão Epic.'),
         );
       });
   }, [section]);
@@ -331,25 +353,30 @@ function App() {
     });
   }, [selectedGame?.id]);
 
-  const runGameAction = async (action: 'install' | 'launch') => {
+  const runGameAction = async (installChoice?: InstallChoice) => {
+    const action = installChoice ? 'install' : 'launch';
     if (!window.biblioteca || !selectedGame) {
       return;
     }
     setGameAction(action);
-    setGameProgress(action === 'install' ? 0 : null);
+    setGameProgress(null);
     setGameActionError(null);
     setGameActionMessage(null);
     try {
-      const result = action === 'install'
-        ? await window.biblioteca.installEpicGame(selectedGame.id)
+      const result = installChoice
+        ? await window.biblioteca.installEpicGame(selectedGame.id, installChoice)
         : await window.biblioteca.launchEpicGame(selectedGame.id);
       if (result.cancelled) {
-        setGameActionError('Operação cancelada.');
+        setGameActionMessage(
+          'Instalação cancelada. Ao instalar de novo, o download continua de onde parou.',
+        );
       } else {
         setGameActionMessage(
-          'warning' in result && typeof result.warning === 'string'
-            ? result.warning
-            : null,
+          action === 'launch'
+            ? 'O jogo está abrindo. Na primeira vez, o preparo do Wine pode levar alguns minutos.'
+            : 'warning' in result && typeof result.warning === 'string'
+              ? result.warning
+              : 'Jogo instalado.',
         );
         setLibraryRefresh((current) => current + 1);
         if (action === 'install') {
@@ -376,7 +403,7 @@ function App() {
     } catch (error) {
       console.error(`Não foi possível ${action === 'install' ? 'instalar' : 'iniciar'} o jogo.`, error);
       setGameActionError(
-        error instanceof Error ? error.message : 'A operação do jogo falhou.',
+        getErrorMessage(error, 'A operação do jogo falhou.'),
       );
     } finally {
       setGameAction(null);
@@ -512,14 +539,15 @@ function App() {
                         setSelectedGame(game);
                         setPreviousSection(section);
                         setGameActionError(null);
+                        setGameActionMessage(null);
                         setSection('game');
                       }}
                     >
-                      {game.cover_url ? (
-                        <img src={game.cover_url} alt="" loading="lazy" />
-                      ) : (
-                        <div className="cover-placeholder">Sem capa</div>
-                      )}
+                      <Cover
+                        url={game.cover_url}
+                        widths={[320, 480, 640, 960]}
+                        sizes="340px"
+                      />
                       <div className="game-card-details">
                         <h3>{game.title}</h3>
                         <span>{game.platform}</span>
@@ -555,20 +583,23 @@ function App() {
               Voltar à biblioteca
             </button>
             <div className="game-detail-layout">
-              {selectedGame.cover_url ? (
-                <img className="game-detail-cover" src={selectedGame.cover_url} alt="" />
-              ) : (
-                <div className="game-detail-cover cover-placeholder">Sem capa</div>
-              )}
+              <Cover
+                className="game-detail-cover"
+                url={selectedGame.cover_url}
+                widths={[640, 960, 1280, 1920]}
+                sizes="(max-width: 700px) 100vw, 50vw"
+              />
               <div className="game-detail-info">
                 <p className="eyebrow">
                   {selectedGame.platform} · {selectedGame.installed ? 'Instalado' : 'Não instalado'}
                 </p>
                 <h3>{selectedGame.title}</h3>
                 <p className="game-developer">{selectedGame.developer ?? 'Desenvolvedor não informado'}</p>
-                <p className="game-description">
-                  {selectedGame.description ?? 'Nenhuma descrição foi fornecida pela loja.'}
-                </p>
+                {!showEpicDetails && (
+                  <p className="game-description">
+                    {selectedGame.description ?? 'Nenhuma descrição foi fornecida pela loja.'}
+                  </p>
+                )}
                 {selectedGame.install_path && (
                   <p className="install-location">Instalado em: {selectedGame.install_path}</p>
                 )}
@@ -585,7 +616,7 @@ function App() {
                             gameAction !== null ||
                             selectedGame.installed === 1
                           }
-                          onClick={() => void runGameAction('install')}
+                          onClick={() => setGameDialog('install')}
                         >
                           {gameAction === 'install'
                             ? gameProgress === null
@@ -602,10 +633,19 @@ function App() {
                             gameAction !== null ||
                             selectedGame.installed !== 1
                           }
-                          onClick={() => void runGameAction('launch')}
+                          onClick={() => void runGameAction()}
                         >
                           {gameAction === 'launch' ? 'Iniciando…' : 'Jogar'}
                         </button>
+                        {selectedGame.installed === 1 && (
+                          <button
+                            className="secondary-button"
+                            disabled={gameAction !== null}
+                            onClick={() => setGameDialog('settings')}
+                          >
+                            Opções do Wine
+                          </button>
+                        )}
                         {gameAction === 'install' && (
                           <button
                             className="secondary-button"
@@ -621,7 +661,7 @@ function App() {
                         )}
                       </div>
                     )}
-                    {epicConnected !== true && (
+                    {epicConnected === false && (
                       <p className="integration-error">Conecte sua conta Epic em Configurações para instalar ou iniciar jogos.</p>
                     )}
                   </>
@@ -634,6 +674,26 @@ function App() {
                 {gameActionMessage && <p className="game-action-message" role="status">{gameActionMessage}</p>}
               </div>
             </div>
+            {gameDialog && (
+              <InstallDialog
+                mode={gameDialog}
+                game={selectedGame}
+                onClose={() => setGameDialog(null)}
+                onInstall={(choice) => {
+                  setGameDialog(null);
+                  void runGameAction(choice);
+                }}
+              />
+            )}
+            {showEpicDetails && (
+              <EpicGameDetails
+                key={selectedGame.id}
+                gameId={selectedGame.id}
+                connected={epicConnected === true}
+                installed={selectedGame.installed === 1}
+                fallbackDescription={selectedGame.description}
+              />
+            )}
           </section>
         )}
 
@@ -721,9 +781,7 @@ function App() {
                       .catch((error: unknown) => {
                         console.error('Não foi possível preparar o Legendary.', error);
                         setEpicEngineError(
-                          error instanceof Error
-                            ? error.message
-                            : 'Não foi possível preparar o Legendary.',
+                          getErrorMessage(error, 'Não foi possível preparar o Legendary.'),
                         );
                       })
                       .finally(() => setCheckingEpicEngine(false));
@@ -764,7 +822,7 @@ function App() {
                           .catch((error: unknown) => {
                             console.error('Não foi possível desconectar a conta Epic.', error);
                             setEpicError(
-                              error instanceof Error ? error.message : 'Não foi possível desconectar a conta Epic.',
+                              getErrorMessage(error, 'Não foi possível desconectar a conta Epic.'),
                             );
                           })
                           .finally(() => setEpicOperation(null));
@@ -826,9 +884,7 @@ function App() {
                         .catch((error: unknown) => {
                           console.error('Não foi possível iniciar a conexão Epic.', error);
                           setEpicError(
-                            error instanceof Error
-                              ? error.message
-                              : 'Não foi possível iniciar a conexão Epic.',
+                            getErrorMessage(error, 'Não foi possível iniciar a conexão Epic.'),
                           );
                         })
                         .finally(() => setEpicOperation(null));
