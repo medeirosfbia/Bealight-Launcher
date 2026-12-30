@@ -17,7 +17,7 @@ function describeLaunchFailure(output) {
     return 'O Legendary não encontrou a instalação deste jogo.';
   }
   if (/Login failed/.test(output)) {
-    return 'A sessão Epic expirou. Desconecte e conecte a conta novamente em Configurações.';
+    return 'A sessão Epic expirou. Desconecte e conecte a conta novamente em Contas.';
   }
   return 'Não foi possível iniciar o jogo Epic.';
 }

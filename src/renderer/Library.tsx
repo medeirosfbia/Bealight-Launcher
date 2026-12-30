@@ -1,0 +1,338 @@
+import { useLayoutEffect, useState } from 'react';
+import { Cover } from './Cover';
+import { Icon } from './icons';
+import {
+  getStoreName,
+  storeNames,
+  type Collection,
+  type Featured,
+  type Game,
+  type InstallationFilter,
+  type LibraryFilter,
+  type LibraryStatus,
+  type StoreFilter,
+} from './types';
+import type { EpicAccount } from './useEpicAccount';
+import type { GameActions } from './useGameActions';
+
+const installationFilters: Array<{ id: InstallationFilter; label: string }> = [
+  { id: 'any', label: 'Todos' },
+  { id: 'installed', label: 'Instalados' },
+  { id: 'not-installed', label: 'Não instalados' },
+];
+
+const collectionNames: Record<Collection, string> = {
+  games: 'Jogos',
+  favorites: 'Favoritos',
+  dlc: 'Conteúdos adicionais',
+  family: 'Família Steam',
+  free: 'Gratuitos',
+};
+
+function countGames(total: number, installed: number): string {
+  if (total === 0) {
+    return 'Nenhum jogo';
+  }
+  return `${total} ${total === 1 ? 'jogo' : 'jogos'}, ${installed} ${
+    installed === 1 ? 'instalado' : 'instalados'
+  }`;
+}
+
+function formatSync(date: string): string {
+  const day = new Date(date);
+  const isToday = day.toDateString() === new Date().toDateString();
+  return isToday
+    ? `hoje, ${day.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}`
+    : day.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' });
+}
+
+interface Props {
+  status: LibraryStatus | null;
+  games: Game[] | null;
+  featuredBy: Featured;
+  error: string | null;
+  filter: LibraryFilter;
+  account: EpicAccount;
+  actions: GameActions;
+  scrollPosition: number;
+  onFilter: (change: Partial<LibraryFilter>) => void;
+  onOpen: (game: Game) => void;
+  onFavorite: (game: Game) => void;
+  onOpenAccounts: () => void;
+}
+
+export function Library(props: Props) {
+  const { status, games, error, filter, account, actions, onFilter } = props;
+
+  const [featuredId, setFeaturedId] = useState<number | null>(null);
+  const highlights = status?.featured ?? [];
+  const featured = highlights.find((game) => game.id === featuredId) ?? highlights[0];
+
+  // Volta ao ponto em que a pessoa estava antes de abrir um jogo.
+  useLayoutEffect(() => {
+    window.scrollTo(0, props.scrollPosition);
+  }, []);
+
+  const describeStore = (id: StoreFilter): string => {
+    if (!status) {
+      return '';
+    }
+    if (id === 'any') {
+      return countGames(status.total, status.installed);
+    }
+    if (id === 'steam') {
+      return 'A importação da biblioteca Steam ainda não está disponível';
+    }
+    const store = status.stores.find((item) => item.id === id);
+    const counts = countGames(store?.total ?? 0, store?.installed ?? 0);
+    if (account.operation === 'sync') {
+      return `${counts}. Sincronizando…`;
+    }
+    if (account.connected === false) {
+      return `${counts}. Conta não conectada`;
+    }
+    return store?.lastSync
+      ? `${counts}. Sincronizada ${formatSync(store.lastSync.started_at)}`
+      : `${counts}. Nunca sincronizada`;
+  };
+  const countStore = (id: StoreFilter) =>
+    id === 'any' ? status?.total : status?.stores.find((store) => store.id === id)?.total;
+  const canLaunch = (game: Game) =>
+    account.connected === true &&
+    actions.action === null &&
+    actions.getRunState(game.id) === null;
+
+  const collections = (Object.keys(collectionNames) as Collection[]).filter(
+    (id) =>
+      id === 'games' ||
+      id === 'favorites' ||
+      id === filter.section ||
+      (status?.collections[id] ?? 0) > 0,
+  );
+
+  const describeEmpty = (): string => {
+    if (filter.search) {
+      return `Nada encontrado para “${filter.search}”. Confira o nome ou limpe os filtros.`;
+    }
+    if (filter.section === 'favorites') {
+      return 'Marque a estrela na capa de um jogo para guardá-lo aqui.';
+    }
+    if (filter.store === 'steam') {
+      return 'A importação da biblioteca Steam ainda não está disponível. A loja já pode ser usada no menu ao lado.';
+    }
+    if (filter.installation !== 'any') {
+      return filter.installation === 'installed'
+        ? 'Nenhum jogo deste filtro está instalado.'
+        : 'Todos os jogos deste filtro estão instalados.';
+    }
+    return account.connected
+      ? 'Sincronize a Epic para trazer seus jogos.'
+      : 'Conecte sua conta Epic para trazer seus jogos.';
+  };
+
+  return (
+    <>
+      <div className="top-bar">
+        <label className="search-field">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="Buscar jogos"
+            value={filter.search}
+            maxLength={120}
+            placeholder="Buscar na biblioteca"
+            onChange={(event) => onFilter({ search: event.target.value })}
+          />
+        </label>
+        {account.connected === false ? (
+          <button type="button" className="secondary-button" onClick={props.onOpenAccounts}>
+            Conectar conta Epic
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={account.operation !== null || account.connected !== true}
+            onClick={() => void account.synchronize()}
+          >
+            <Icon name="sync" />
+            {account.operation === 'sync' ? 'Sincronizando…' : 'Sincronizar'}
+          </button>
+        )}
+      </div>
+
+      {featured && !filter.search && (
+        <section className="featured" aria-label="Destaque">
+          <Cover
+            key={featured.id}
+            className="featured-art"
+            url={featured.cover_url}
+            label=""
+            widths={[960, 1280, 1920]}
+            sizes="100vw"
+          />
+          <div className="featured-info">
+            <p>
+              {props.featuredBy === 'favorites'
+                ? 'Favorito'
+                : featured.last_launched_at
+                  ? 'Jogado recentemente'
+                  : 'Pronto para jogar'}
+            </p>
+            <h2>{featured.title}</h2>
+            <div className="featured-actions">
+              {featured.installed === 1 && (
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={!canLaunch(featured)}
+                  onClick={() => void actions.launch(featured)}
+                >
+                  <Icon name="play" />
+                  {actions.getRunState(featured.id) === 'running'
+                    ? 'Em execução'
+                    : actions.getRunState(featured.id) === 'starting' ||
+                        actions.target?.id === featured.id
+                      ? 'Abrindo…'
+                      : 'Jogar'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => props.onOpen(featured)}
+              >
+                Ver detalhes
+              </button>
+            </div>
+          </div>
+          {highlights.length > 1 && (
+            <div className="featured-list" role="group" aria-label="Jogos em destaque">
+              {highlights.map((game) => (
+                <button
+                  key={game.id}
+                  type="button"
+                  aria-label={game.title}
+                  title={game.title}
+                  aria-pressed={game.id === featured.id}
+                  onClick={() => setFeaturedId(game.id)}
+                >
+                  <Cover
+                    url={game.portrait_url ?? game.cover_url}
+                    label={game.title}
+                    widths={[120, 240]}
+                    sizes="64px"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <div className="library-body">
+        <div className="library-filters">
+          <div className="store-tabs" role="group" aria-label="Filtrar por loja">
+            {(['any', 'epic', 'steam'] as StoreFilter[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={filter.store === id}
+                onClick={() => onFilter({ store: id })}
+              >
+                {id === 'any' ? 'Todas as lojas' : storeNames[id]}
+                <span>{countStore(id) ?? ''}</span>
+              </button>
+            ))}
+          </div>
+          <div className="filter-group" role="group" aria-label="Filtrar por instalação">
+            {installationFilters.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={filter.installation === id}
+                onClick={() => onFilter({ installation: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Mostrar"
+            value={filter.section}
+            onChange={(event) => onFilter({ section: event.target.value as Collection })}
+          >
+            {collections.map((id) => (
+              <option key={id} value={id}>
+                {collectionNames[id]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="store-summary">{describeStore(filter.store)}</p>
+
+        {account.message && <p className="notice success" role="status">{account.message}</p>}
+        {account.error && <p className="notice error" role="alert">{account.error}</p>}
+        {actions.error && <p className="notice error" role="alert">{actions.error}</p>}
+        {error && <p className="notice error" role="alert">{error}</p>}
+
+        {games === null ? (
+          !error && <p className="loading" role="status">Carregando jogos…</p>
+        ) : games.length > 0 ? (
+          <ul className="game-grid">
+            {games.map((game) => {
+              const running = actions.getRunState(game.id) !== null;
+              const installed = game.installed === 1;
+              return (
+                <li key={game.id}>
+                  <button type="button" className="game-card" onClick={() => props.onOpen(game)}>
+                    <span className="game-cover">
+                      <Cover
+                        url={game.portrait_url ?? game.cover_url}
+                        label={game.title}
+                        widths={[200, 300, 400, 600]}
+                        sizes="220px"
+                      />
+                    </span>
+                    <span className="game-name">{game.title}</span>
+                    <span className={installed ? 'game-meta installed-mark' : 'game-meta'}>
+                      {running ? 'Jogando' : installed ? 'Instalado' : getStoreName(game.platform)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="cover-button favorite-button"
+                    aria-pressed={game.favorite === 1}
+                    aria-label={`Favoritar ${game.title}`}
+                    title={
+                      game.favorite === 1 ? 'Remover dos favoritos' : 'Adicionar aos favoritos'
+                    }
+                    onClick={() => props.onFavorite(game)}
+                  >
+                    <Icon name="star" />
+                  </button>
+                  {installed && canLaunch(game) && (
+                    <button
+                      type="button"
+                      className="cover-button play-button"
+                      aria-label={`Jogar ${game.title}`}
+                      title="Jogar"
+                      onClick={() => void actions.launch(game)}
+                    >
+                      <Icon name="play" />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="empty-library">
+            <h3>Nada por aqui</h3>
+            <p>{describeEmpty()}</p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

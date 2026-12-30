@@ -74,11 +74,18 @@ interface Props {
   gameId: number;
   connected: boolean;
   installed: boolean;
+  installPath: string | null;
   fallbackDescription: string | null;
 }
 
 // Montado com key={gameId}: o estado pertence a um único jogo.
-export function EpicGameDetails({ gameId, connected, installed, fallbackDescription }: Props) {
+export function EpicGameDetails({
+  gameId,
+  connected,
+  installed,
+  installPath,
+  fallbackDescription,
+}: Props) {
   const [details, setDetails] = useState<EpicGameDetailsData | null>(null);
   const [detailsFailed, setDetailsFailed] = useState(false);
   const [size, setSize] = useState<EpicGameSize | null>(null);
@@ -154,69 +161,74 @@ export function EpicGameDetails({ gameId, connected, installed, fallbackDescript
       ? details.offline ? 'Sim' : 'Não'
       : null],
     ['Versão', details?.version],
+    ['Instalado em', installPath],
   ];
   const lowSpace = !installed && size && details && size.diskSize > details.freeSpace;
   const description = details?.description ?? (detailsFailed ? fallbackDescription : null);
 
   return (
     <div className="game-extra">
-      {lowSpace && (
-        <p className="backend-warning" role="status">
-          O espaço livre pode não ser suficiente para instalar este jogo.
-        </p>
-      )}
-      <dl className="game-facts">
-        {facts.map(([label, value]) => value && (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {connected && sizeState === 'failed' && (
-        <p className="size-error">
-          {sizeError}{' '}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => setAttempt((current) => current + 1)}
-          >
-            Tentar de novo
-          </button>
-        </p>
-      )}
-      <section>
-        <h4>Sobre o jogo</h4>
-        <p className="game-description">
-          {description ??
-            (details || detailsFailed
-              ? 'A Epic não forneceu uma descrição para este jogo.'
-              : 'Carregando…')}
-        </p>
-      </section>
-      {details && details.requirements.length > 0 && (
+      <div className="game-about">
         <section>
-          <h4>Requisitos no Windows</h4>
-          <table className="requirements">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Mínimo</th>
-                <th scope="col">Recomendado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {details.requirements.map((item, index) => (
-                <tr key={index}>
-                  <th scope="row">{item.title}</th>
-                  <td>{item.minimum ?? '—'}</td>
-                  <td>{item.recommended ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <h3>Sobre o jogo</h3>
+          <p className="game-description">
+            {description ??
+              (details || detailsFailed
+                ? 'A Epic não forneceu uma descrição para este jogo.'
+                : 'Carregando…')}
+          </p>
         </section>
-      )}
+        {details && details.requirements.length > 0 && (
+          <section>
+            <h3>Requisitos no Windows</h3>
+            <table className="requirements">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Mínimo</th>
+                  <th scope="col">Recomendado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {details.requirements.map((item, index) => (
+                  <tr key={index}>
+                    <th scope="row">{item.title}</th>
+                    <td>{item.minimum ?? '—'}</td>
+                    <td>{item.recommended ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
+      <aside className="game-sheet" aria-label="Ficha do jogo">
+        {lowSpace && (
+          <p className="notice warning" role="status">
+            O espaço livre pode não ser suficiente para instalar este jogo.
+          </p>
+        )}
+        <dl className="game-facts">
+          {facts.map(([label, value]) => value && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {connected && sizeState === 'failed' && (
+          <p className="size-error">
+            {sizeError}{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => setAttempt((current) => current + 1)}
+            >
+              Tentar de novo
+            </button>
+          </p>
+        )}
+      </aside>
     </div>
   );
 }

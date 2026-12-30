@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -6,12 +6,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const { openDatabase } = require('../database.js');
-const { mapEpicLibrary, syncEpicLibrary } = require('./library.js') as {
+const { fillPortraitCovers, mapEpicLibrary, syncEpicLibrary } = require('./library.js') as {
+  fillPortraitCovers: (
+    database: ReturnType<typeof openDatabase>,
+    cacheDirectory: string,
+  ) => Promise<void>;
   mapEpicLibrary: (available: unknown[], installed: unknown[]) => Array<{
     externalId: string;
     title: string;
     developer: string | null;
     coverUrl: string | null;
+    portraitUrl: string | null;
     description: string | null;
     isDlc: boolean;
     installed: number;
@@ -64,6 +69,7 @@ describe('Epic library mapping', () => {
         title: 'Main game',
         developer: 'Studio',
         coverUrl: 'https://example.test/high-res.jpg',
+        portraitUrl: null,
         description: 'Game description',
         isDlc: false,
         installed: 1,
@@ -74,6 +80,7 @@ describe('Epic library mapping', () => {
         title: 'Addon',
         developer: null,
         coverUrl: null,
+        portraitUrl: null,
         description: null,
         isDlc: true,
         installed: 0,
@@ -146,4 +153,30 @@ describe('Epic library mapping', () => {
       database.close();
     }
   });
+});
+
+it('fills the missing portrait covers from the cached metadata', async () => {
+  const database = createDatabase();
+  try {
+    const add = database.prepare(
+      `INSERT INTO games (platform, external_id, title, created_at, updated_at)
+       VALUES ('epic', ?, ?, '', '')`,
+    );
+    ['tall', 'wide', 'missing', '../evil'].forEach((name) => add.run(name, name));
+    const cache = temporaryDirectories.at(-1)!;
+    mkdirSync(path.join(cache, 'metadata'));
+    const save = (name: string, type: string) =>
+      writeFileSync(
+        path.join(cache, 'metadata', `${name}.json`),
+        JSON.stringify({ metadata: { keyImages: [{ type, url: `https://example.test/${name}` }] } }),
+      );
+    save('tall', 'DieselGameBoxTall');
+    save('wide', 'DieselGameBox');
+    await fillPortraitCovers(database, cache);
+    expect(
+      database.prepare('SELECT external_id FROM games WHERE portrait_url IS NOT NULL').all(),
+    ).toEqual([{ external_id: 'tall' }]);
+  } finally {
+    database.close();
+  }
 });

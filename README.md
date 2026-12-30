@@ -1,6 +1,6 @@
-# Biblioteca Unificada
+# OneShelf
 
-Aplicação desktop Electron para reunir bibliotecas Steam e Epic/Heroic.
+Suas bibliotecas de jogos em uma prateleira só. Aplicação desktop em Electron.
 
 ## Desenvolvimento
 
@@ -11,7 +11,9 @@ npm install
 npm start
 ```
 
-O banco SQLite é criado em `~/.config/biblioteca-unificada/biblioteca.db` no Linux.
+O banco SQLite é criado em `~/.config/OneShelf/biblioteca.db` no Linux. Quem usou o
+app com o nome antigo continua em `~/.config/Biblioteca Unificada`: o Electron usa o
+nome do app na chave que cifra a sessão Epic, e trocá-lo faria a pessoa perder o login.
 Os arquivos JSON originais não são modificados pela aplicação.
 
 ## Testes
@@ -39,10 +41,31 @@ npm run typecheck
 
 ## Navegação da biblioteca
 
-A barra lateral filtra a coleção por plataforma, tipo de acesso, instalação e
-favoritos. A pesquisa e os filtros consultam SQLite por IPC. A seção Epic
-sincroniza automaticamente ao conectar a conta ou na primeira abertura sem
-histórico; também oferece atualização manual.
+A Biblioteca reúne todas as lojas em uma lista, com os números de cada uma e filtros
+por loja, instalação, favoritos e conteúdo adicional. A pesquisa e os filtros
+consultam SQLite por IPC. A Epic sincroniza ao conectar a conta ou na primeira
+abertura sem histórico, e também pelo botão “Sincronizar”.
+
+## Lojas
+
+Epic e Steam abrem dentro da janela, cada uma em um `WebContentsView` com sandbox,
+sessão própria e sem preload: a página não acessa o app nem a credencial do
+Legendary. Por isso o login feito na loja é separado do login em Contas.
+
+- Só há navegação por HTTPS, e a barra mostra sempre o endereço atual.
+- Links da loja abrem no mesmo lugar; links de outros sites vão para o navegador do
+  sistema; pop-ups de pagamento e login abrem em uma janela isolada.
+- Downloads, câmera, localização, notificações e abertura de outros programas são
+  negados.
+
+## Visual
+
+A cor vem principalmente da arte dos jogos: o destaque da biblioteca e a página de cada
+jogo usam a imagem horizontal da loja; as listas usam a capa vertical. Há dois temas,
+“Impacto” (principal) e “Menta”, escolhidos em Configurações; a logo é a mesma nos dois.
+A faixa de destaque da biblioteca também é escolhida ali, ou desativada.
+As cores e a escala de texto ficam nas variáveis do início de `index.css`; use sempre os
+tamanhos da escala. A fonte Hanken Grotesk (licença OFL-1.1) vem no app.
 
 ## Investigação da integração Epic
 
@@ -57,7 +80,7 @@ histórico; também oferece atualização manual.
 - Legendary é GPL-3.0-or-later. O app baixa o binário oficial por usuário,
   valida o SHA-256 publicado na API de releases e o executa como backend
   independente do Heroic.
-- Em Configurações, instale/verifique o Legendary e conecte a conta na janela
+- Em Contas, conecte a conta na janela
   de login integrada. O app detecta o fim da autenticação e sincroniza a
   biblioteca automaticamente, sem pedir para copiar códigos. Também é possível
   atualizar a seção Epic manualmente. Os jogos são gravados no SQLite e falhas
@@ -101,7 +124,7 @@ histórico; também oferece atualização manual.
   não é uma dependência de execução.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o
   SHA-256 publicado na API de releases do GitHub e não altera o sistema. O
-  botão “Instalar / verificar Legendary” em Configurações executa essa etapa.
+  botão “Instalar ou verificar” em Configurações executa essa etapa.
 
 ### Pré-requisitos do login Epic
 
@@ -109,7 +132,7 @@ O código já contém um fluxo de login. Antes de considerá-lo pronto para
 distribuição, é preciso concluir estes itens:
 
 - [x] Mostrar o aviso de risco. Ele aparece no card “Epic Games”, em
-  Configurações, junto ao botão de conexão. Não há confirmação extra.
+  Contas, junto ao botão de conexão. Não há confirmação extra.
 - [ ] Resolver o armazenamento dos tokens, que o Legendary grava em texto puro no
   `user.json`. Hoje o app cifra a credencial persistente com `safeStorage`, mas
   o `user.json` ainda existe em texto puro, em tmpfs privado, durante as
@@ -119,7 +142,7 @@ distribuição, é preciso concluir estes itens:
 
 ## Licenças e avisos
 
-- O OneShelf (Biblioteca Unificada) é distribuído sob a [licença MIT](LICENSE).
+- O OneShelf é distribuído sob a [licença MIT](LICENSE).
 - O Legendary é um programa separado, licenciado sob GPL-3.0-or-later
   ([código-fonte](https://github.com/legendary-gl/legendary),
   [licença](https://github.com/legendary-gl/legendary/blob/master/LICENSE)).

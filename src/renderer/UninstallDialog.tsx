@@ -49,7 +49,7 @@ export function UninstallDialog({ game, onClose, onUninstall }: Props) {
       onClose={onClose}
     >
       <div>
-        <p className="eyebrow">Desinstalar</p>
+        <p className="dialog-kind">Desinstalar</p>
         <h3 id="uninstall-dialog-title">
           Tem certeza de que deseja desinstalar “{game.title}”?
         </h3>
@@ -90,7 +90,7 @@ export function UninstallDialog({ game, onClose, onUninstall }: Props) {
           </span>
         </label>
       )}
-      {error && <p className="integration-error" role="alert">{error}</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
 
       <footer>
         <button

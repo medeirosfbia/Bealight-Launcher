@@ -20,14 +20,15 @@ export function resizedCoverUrl(url: string, width: number): string | null {
 
 interface CoverProps {
   url: string | null;
+  label?: string;
   widths: number[];
   sizes: string;
   className?: string;
 }
 
-export function Cover({ url, widths, sizes, className = '' }: CoverProps) {
+export function Cover({ url, label = 'Sem capa', widths, sizes, className = '' }: CoverProps) {
   if (!url) {
-    return <div className={`${className} cover-placeholder`.trim()}>Sem capa</div>;
+    return <div className={`${className} cover-placeholder`.trim()}>{label}</div>;
   }
   const sources = widths.flatMap((width) => {
     const resized = resizedCoverUrl(url, width);

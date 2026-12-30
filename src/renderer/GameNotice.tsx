@@ -19,18 +19,18 @@ export function GameNotice({ run, onStop, onOpenLog, onClose }: Props) {
     <div className={`game-notice ${failed ? 'failed' : ''}`.trim()} role="alert">
       <strong>{failed ? `${run.title} não abriu` : `${run.title} mostrou um aviso`}</strong>
       <p>{run.message}</p>
-      <div className="minor-actions">
+      <div className="notice-actions">
         {!failed && (
-          <button type="button" className="minor-button" onClick={onStop}>
+          <button type="button" className="secondary-button" onClick={onStop}>
             Encerrar jogo
           </button>
         )}
         {failed && (
-          <button type="button" className="minor-button" onClick={onOpenLog}>
+          <button type="button" className="secondary-button" onClick={onOpenLog}>
             Abrir log
           </button>
         )}
-        <button type="button" className="minor-button" onClick={onClose}>
+        <button type="button" className="secondary-button" onClick={onClose}>
           Fechar
         </button>
       </div>

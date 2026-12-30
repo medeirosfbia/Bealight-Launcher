@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { listGames, openDatabase } = require('./database.js');
+const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database.js');
 const temporaryDirectories: string[] = [];
 
 function createDatabase() {
@@ -87,6 +87,64 @@ describe('library game filters', () => {
         'Family game',
       ]);
       expect(() => titles({ installation: 'other' })).toThrow('Filtro de instalação inválido');
+    } finally {
+      database.close();
+    }
+  });
+
+  it('joins every store in one list and separates additional content', () => {
+    const database = createDatabase();
+    const titles = (filter: object) =>
+      listGames(database, filter).map((game: { title: string }) => game.title);
+    try {
+      database.prepare("UPDATE games SET is_dlc = 1 WHERE external_id = '456'").run();
+      expect(titles({ section: 'games' })).toEqual([
+        'Epic game',
+        'Family game',
+        'Installed favorite',
+      ]);
+      expect(titles({ section: 'games', store: 'epic' })).toEqual(['Epic game']);
+      expect(titles({ section: 'dlc' })).toEqual(['100% Orange Juice']);
+      expect(() => listGames(database, { store: 'gog' })).toThrow('Filtro de loja inválido');
+
+      const { id } = listGames(database, { store: 'epic' })[0];
+      setFavorite(database, id, true);
+      expect(titles({ section: 'favorites', store: 'epic' })).toEqual(['Epic game']);
+      expect(() => setFavorite(database, '1', true)).toThrow('Jogo inválido');
+      expect(getLibraryStatus(database)).toEqual({
+        total: 3,
+        installed: 1,
+        featured: [
+          expect.objectContaining({ title: 'Installed favorite', last_launched_at: null }),
+        ],
+        stores: [
+          { id: 'epic', total: 1, installed: 0, lastSync: null },
+          { id: 'steam', total: 2, installed: 1, lastSync: null },
+        ],
+        collections: { favorites: 2, dlc: 1, family: 1, free: 1 },
+      });
+    } finally {
+      database.close();
+    }
+  });
+
+  it('chooses the featured games by setting', () => {
+    const database = createDatabase();
+    try {
+      const launched = database
+        .prepare('SELECT id, title FROM games WHERE is_dlc = 0 AND installed IS NOT 1 LIMIT 1')
+        .get() as { id: number; title: string };
+      database
+        .prepare('INSERT INTO launch_history (game_id, launched_at) VALUES (?, ?)')
+        .run(launched.id, '2026-01-01T00:00:00.000Z');
+      const titles = (featured: string) =>
+        getLibraryStatus(database, featured).featured.map((game: { title: string }) => game.title);
+
+      expect(titles('recent')).toEqual([launched.title]);
+      expect(titles('installed')).toEqual(['Installed favorite']);
+      expect(titles('favorites')).toContain('Installed favorite');
+      expect(titles('off')).toEqual([]);
+      expect(() => titles('toString')).toThrow('Destaque da biblioteca inválido');
     } finally {
       database.close();
     }

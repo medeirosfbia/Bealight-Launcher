@@ -8,8 +8,9 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
 const config: ForgeConfig = {
   packagerConfig: {
-    name: 'Biblioteca Unificada',
-    executableName: 'biblioteca-unificada',
+    name: 'OneShelf',
+    executableName: 'oneshelf',
+    icon: 'src/assets/icon',
     asar: true,
   },
   rebuildConfig: {},
@@ -18,8 +19,9 @@ const config: ForgeConfig = {
     new MakerZIP({}, ['darwin']),
     new MakerDeb({
       options: {
-        name: 'biblioteca-unificada',
-        productName: 'Biblioteca Unificada',
+        name: 'oneshelf',
+        productName: 'OneShelf',
+        icon: 'src/assets/icon.png',
       },
     }),
     new MakerRpm({}),

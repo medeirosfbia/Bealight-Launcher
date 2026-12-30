@@ -1,0 +1,140 @@
+import type { EpicGameDetailsData, EpicGameSize } from './EpicGameDetails';
+import type { GameRun } from './GameNotice';
+import type { InstallChoice, InstallOptions, WineSettings } from './InstallDialog';
+import type { UninstallChoice, UninstallOptions } from './UninstallDialog';
+
+export type StoreId = 'epic' | 'steam';
+export type StoreFilter = 'any' | StoreId;
+export type InstallationFilter = 'any' | 'installed' | 'not-installed';
+// O que a faixa de destaque da biblioteca mostra.
+export type Featured = 'recent' | 'installed' | 'favorites' | 'off';
+export type Collection = 'games' | 'favorites' | 'dlc' | 'family' | 'free';
+
+export type Page =
+  | { name: 'library' }
+  | { name: 'game' }
+  | { name: 'store'; store: StoreId }
+  | { name: 'accounts' }
+  | { name: 'settings' };
+
+export const storeNames: Record<StoreId, string> = {
+  epic: 'Epic Games',
+  steam: 'Steam',
+};
+
+export function getStoreName(platform: string): string {
+  return storeNames[platform.toLowerCase() as StoreId] ?? platform;
+}
+
+interface SyncRun {
+  started_at: string;
+  status: string;
+}
+
+export interface LibraryStatus {
+  total: number;
+  installed: number;
+  featured: Array<Game & { last_launched_at: string | null }>;
+  stores: Array<{ id: StoreId; total: number; installed: number; lastSync: SyncRun | null }>;
+  collections: Record<Exclude<Collection, 'games'>, number>;
+}
+
+export interface LibraryFilter {
+  section: Collection;
+  store: StoreFilter;
+  installation: InstallationFilter;
+  search: string;
+}
+
+export interface Game {
+  id: number;
+  platform: string;
+  external_id: string;
+  title: string;
+  developer: string | null;
+  description: string | null;
+  cover_url: string | null;
+  portrait_url: string | null;
+  is_dlc: number;
+  installed: number | null;
+  install_path: string | null;
+  playtime_minutes: number | null;
+  favorite: number;
+  access_types: string | null;
+}
+
+export interface EpicSyncResult {
+  added: number;
+  updated: number;
+  total: number;
+}
+
+interface EpicConnectionStatus {
+  connected: boolean;
+  loginInProgress: boolean;
+  loginError: string | null;
+  lastSync: SyncRun | null;
+}
+
+export interface StoreState {
+  storeId: StoreId;
+  host: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  error: string | null;
+}
+
+export type StoreAction = 'back' | 'forward' | 'reload' | 'home' | 'browser';
+
+declare global {
+  interface Window {
+    biblioteca?: {
+      getStatus: (featured: Featured) => Promise<LibraryStatus>;
+      listGames: (filter: Partial<LibraryFilter>) => Promise<Game[]>;
+      setFavorite: (gameId: number, favorite: boolean) => Promise<void>;
+      getVersion: () => Promise<string>;
+      showStore: (
+        storeId: StoreId,
+        bounds: { x: number; y: number; width: number; height: number },
+      ) => Promise<void>;
+      hideStore: () => Promise<void>;
+      navigateStore: (storeId: StoreId, action: StoreAction) => Promise<void>;
+      onStoreState: (listener: (state: StoreState) => void) => () => void;
+      openExternalLink: (linkId: 'legendary-source') => Promise<void>;
+      checkEpicEngine: () => Promise<{
+        version: string;
+        versionOutput: string;
+        updateWarning: string | null;
+      }>;
+      getEpicStatus: () => Promise<EpicConnectionStatus>;
+      beginEpicLogin: () => Promise<{ loginStarted: boolean }>;
+      cancelEpicLogin: () => Promise<void>;
+      syncEpicLibrary: () => Promise<EpicSyncResult>;
+      disconnectEpic: () => Promise<void>;
+      getEpicGameDetails: (gameId: number) => Promise<EpicGameDetailsData>;
+      getEpicGameSize: (gameId: number) => Promise<EpicGameSize | null>;
+      getEpicInstallOptions: (gameId: number) => Promise<InstallOptions>;
+      saveEpicGameSettings: (gameId: number, settings: WineSettings) => Promise<void>;
+      getDiskSpace: (directory: string) => Promise<{ free: number; total: number }>;
+      chooseDirectory: (directory: string) => Promise<string | null>;
+      installEpicGame: (gameId: number, choice: InstallChoice) => Promise<{
+        cancelled: boolean;
+        warning?: string;
+      }>;
+      getEpicUninstallOptions: (gameId: number) => Promise<UninstallOptions>;
+      uninstallEpicGame: (gameId: number, choice: UninstallChoice) =>
+        Promise<{ cancelled: boolean; warnings: string[] }>;
+      getRunningEpicGames: () => Promise<GameRun[]>;
+      stopEpicGame: (gameId: number) => Promise<void>;
+      openEpicGameLog: (gameId: number) => Promise<void>;
+      onEpicGameRun: (listener: (run: GameRun) => void) => () => void;
+      launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
+      cancelEpicGameOperation: () => Promise<void>;
+      onEpicGameProgress: (
+        listener: (progress: { gameId: number; percent: number }) => void,
+      ) => () => void;
+    };
+  }
+}

@@ -1,8 +1,18 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('biblioteca', {
-  getStatus: () => ipcRenderer.invoke('library:getStatus'),
+  getStatus: (featured) => ipcRenderer.invoke('library:getStatus', featured),
   listGames: (filter) => ipcRenderer.invoke('library:listGames', filter),
+  setFavorite: (gameId, favorite) => ipcRenderer.invoke('library:setFavorite', gameId, favorite),
+  getVersion: () => ipcRenderer.invoke('app:getVersion'),
+  showStore: (storeId, bounds) => ipcRenderer.invoke('store:show', storeId, bounds),
+  hideStore: () => ipcRenderer.invoke('store:hide'),
+  navigateStore: (storeId, action) => ipcRenderer.invoke('store:navigate', storeId, action),
+  onStoreState: (listener) => {
+    const handler = (_event, state) => listener(state);
+    ipcRenderer.on('store:state', handler);
+    return () => ipcRenderer.removeListener('store:state', handler);
+  },
   openExternalLink: (linkId) => ipcRenderer.invoke('app:openExternalLink', linkId),
   checkEpicEngine: () => ipcRenderer.invoke('epic:checkEngine'),
   getEpicStatus: () => ipcRenderer.invoke('epic:getStatus'),

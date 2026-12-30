@@ -25,7 +25,7 @@ function describeInstallFailure(output) {
     return `Sem permissão para gravar em ${denied[1]}. Escolha outra pasta.`;
   }
   if (/Login failed/.test(output)) {
-    return 'A sessão Epic expirou. Desconecte e conecte a conta novamente em Configurações.';
+    return 'A sessão Epic expirou. Desconecte e conecte a conta novamente em Contas.';
   }
   const detail = lastMatch(
     output,

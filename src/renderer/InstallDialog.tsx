@@ -58,7 +58,7 @@ function FolderField({ label, value, disabled, onChange, onError }: FolderFieldP
 
 interface Props {
   mode: 'install' | 'settings';
-  game: { id: number; title: string; cover_url: string | null };
+  game: { id: number; title: string; cover_url: string | null; portrait_url: string | null };
   onClose: () => void;
   onInstall: (choice: InstallChoice) => void;
 }
@@ -198,9 +198,14 @@ export function InstallDialog({ mode, game, onClose, onInstall }: Props) {
       onClose={onClose}
     >
       <header>
-        <Cover url={game.cover_url} widths={[160, 320]} sizes="120px" />
+        <Cover
+          url={game.portrait_url ?? game.cover_url}
+          label=""
+          widths={[160, 320]}
+          sizes="72px"
+        />
         <div>
-          <p className="eyebrow">{mode === 'install' ? 'Instalar' : 'Opções do Wine'}</p>
+          <p className="dialog-kind">{mode === 'install' ? 'Instalar' : 'Opções do Wine'}</p>
           <h3 id="install-dialog-title">{game.title}</h3>
         </div>
       </header>
@@ -235,14 +240,14 @@ export function InstallDialog({ mode, game, onClose, onInstall }: Props) {
             </p>
           )}
           {remaining !== null && remaining < 0 && (
-            <p className="dialog-warning" role="alert">
+            <p className="notice warning" role="alert">
               Faltam {formatSize(-remaining)} para instalar o jogo nesta pasta.
             </p>
           )}
         </div>
       )}
       {options && !options.umuAvailable && (
-        <p className="dialog-warning" role="status">
+        <p className="notice warning" role="status">
           O umu-launcher não foi encontrado. O jogo pode ser instalado, mas só
           abrirá depois que você instalar o umu-run.
         </p>
@@ -253,7 +258,7 @@ export function InstallDialog({ mode, game, onClose, onInstall }: Props) {
           {wineFields}
         </details>
       ) : wineFields)}
-      {error && <p className="integration-error" role="alert">{error}</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
 
       <footer>
         <button

@@ -109,10 +109,16 @@ const migrations = [
       )`,
     ],
   },
+  {
+    version: 4,
+    statements: ['ALTER TABLE games ADD COLUMN portrait_url TEXT'],
+  },
 ];
 
 const gameSections = new Set([
   'all',
+  'games',
+  'dlc',
   'steam',
   'epic',
   'family',
@@ -121,6 +127,7 @@ const gameSections = new Set([
   'favorites',
 ]);
 
+const storeFilters = new Set(['any', 'steam', 'epic']);
 const installationFilters = new Set(['any', 'installed', 'not-installed']);
 
 function listGames(database, input) {
@@ -128,9 +135,12 @@ function listGames(database, input) {
     throw new TypeError('Parâmetros inválidos');
   }
 
-  const { section = 'all', search = '', installation = 'any' } = input;
+  const { section = 'all', store = 'any', search = '', installation = 'any' } = input;
   if (typeof section !== 'string' || !gameSections.has(section)) {
     throw new TypeError('Filtro de biblioteca inválido');
+  }
+  if (typeof store !== 'string' || !storeFilters.has(store)) {
+    throw new TypeError('Filtro de loja inválido');
   }
   if (typeof search !== 'string' || search.length > 120) {
     throw new TypeError('Pesquisa inválida');
@@ -146,6 +156,8 @@ function listGames(database, input) {
     conditions.push("LOWER(g.platform) = 'steam'");
   } else if (section === 'epic') {
     conditions.push("LOWER(g.platform) IN ('epic', 'epic games')");
+  } else if (section === 'games' || section === 'dlc') {
+    conditions.push(section === 'dlc' ? 'g.is_dlc = 1' : 'g.is_dlc = 0');
   } else if (section === 'family' || section === 'free') {
     conditions.push(
       `EXISTS (
@@ -159,6 +171,11 @@ function listGames(database, input) {
     conditions.push('g.installed = 1');
   } else if (section === 'favorites') {
     conditions.push('g.favorite = 1');
+  }
+
+  if (store !== 'any') {
+    conditions.push('LOWER(g.platform) = ?');
+    parameters.push(store);
   }
 
   if (installation !== 'any') {
@@ -177,7 +194,7 @@ function listGames(database, input) {
   return database
     .prepare(
       `SELECT g.id, g.platform, g.external_id, g.title, g.developer,
-              g.description, g.cover_url, g.store_url, g.is_dlc, g.installed,
+              g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
               g.install_path, g.playtime_minutes, g.favorite,
               GROUP_CONCAT(DISTINCT ar.access_type) AS access_types
        FROM games g
@@ -185,9 +202,80 @@ function listGames(database, input) {
        ${whereClause}
        GROUP BY g.id
        ORDER BY g.title COLLATE NOCASE
-       LIMIT 250`,
+       LIMIT 5000`,
     )
     .all(...parameters);
+}
+
+// Números mostrados na biblioteca. Conteúdos adicionais não contam como jogos.
+function getLibraryStatus(database, featured = 'installed') {
+  const count = (condition) =>
+    database.prepare(`SELECT COUNT(*) AS count FROM games g WHERE ${condition}`).get().count;
+  const withAccess = (type) =>
+    count(
+      `EXISTS (SELECT 1 FROM access_records ar
+               WHERE ar.game_id = g.id AND ar.access_type = '${type}')`,
+    );
+  const lastSync = database.prepare(
+    `SELECT started_at, status FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 1`,
+  );
+  const stores = ['epic', 'steam'].map((id) => ({
+    id,
+    total: count(`g.is_dlc = 0 AND LOWER(g.platform) = '${id}'`),
+    installed: count(`g.is_dlc = 0 AND g.installed = 1 AND LOWER(g.platform) = '${id}'`),
+    lastSync: lastSync.get(id) ?? null,
+  }));
+  return {
+    total: count('g.is_dlc = 0'),
+    installed: count('g.is_dlc = 0 AND g.installed = 1'),
+    featured: listFeaturedGames(database, featured),
+    stores,
+    collections: {
+      favorites: count('g.favorite = 1'),
+      dlc: count('g.is_dlc = 1'),
+      family: withAccess('family_shared'),
+      free: withAccess('free_to_play'),
+    },
+  };
+}
+
+// Jogos da faixa de destaque, sempre com os jogados por último na frente.
+const featuredConditions = {
+  recent: 'last_launched_at IS NOT NULL',
+  installed: 'installed = 1',
+  favorites: 'favorite = 1',
+};
+
+function listFeaturedGames(database, featured) {
+  if (featured === 'off') {
+    return [];
+  }
+  if (!Object.hasOwn(featuredConditions, featured)) {
+    throw new TypeError('Destaque da biblioteca inválido.');
+  }
+  return database
+    .prepare(
+      `SELECT * FROM (
+         SELECT g.id, g.platform, g.external_id, g.title, g.developer, g.description,
+                g.cover_url, g.portrait_url, g.is_dlc, g.installed, g.install_path,
+                g.playtime_minutes, g.favorite,
+                (SELECT MAX(lh.launched_at) FROM launch_history lh
+                 WHERE lh.game_id = g.id) AS last_launched_at
+         FROM games g
+         WHERE g.is_dlc = 0
+       )
+       WHERE ${featuredConditions[featured]}
+       ORDER BY last_launched_at IS NULL, last_launched_at DESC, title COLLATE NOCASE
+       LIMIT 6`,
+    )
+    .all();
+}
+
+function setFavorite(database, gameId, favorite) {
+  if (!Number.isSafeInteger(gameId) || typeof favorite !== 'boolean') {
+    throw new TypeError('Jogo inválido.');
+  }
+  database.prepare('UPDATE games SET favorite = ? WHERE id = ?').run(favorite ? 1 : 0, gameId);
 }
 
 function migrateDatabase(database) {
@@ -231,8 +319,10 @@ function openDatabase(databasePath) {
 }
 
 module.exports = {
+  getLibraryStatus,
   listGames,
   migrations,
   migrateDatabase,
   openDatabase,
+  setFavorite,
 };

@@ -1,3 +1,6 @@
+const { readFile } = require('node:fs/promises');
+const path = require('node:path');
+
 function parseGameList(serialized, description) {
   let games;
   try {
@@ -15,26 +18,63 @@ function getText(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-function imageUrl(metadata) {
-  if (!Array.isArray(metadata?.keyImages)) {
-    return null;
-  }
-  const preferredTypes = [
-    'OfferImageWide',
-    'DieselStoreFrontWide',
-    'DieselGameBox',
-    'OfferImageTall',
-    'DieselGameBoxTall',
-  ];
-  for (const type of preferredTypes) {
-    const image = metadata.keyImages.find(
+const WIDE_IMAGES = ['OfferImageWide', 'DieselStoreFrontWide', 'DieselGameBox'];
+const TALL_IMAGES = ['OfferImageTall', 'DieselGameBoxTall'];
+
+function findImage(metadata, types) {
+  const images = Array.isArray(metadata?.keyImages) ? metadata.keyImages : [];
+  for (const type of types) {
+    const image = images.find(
       (candidate) => candidate?.type === type && typeof candidate.url === 'string',
     );
     if (image) {
       return image.url;
     }
   }
-  return metadata.keyImages.find((image) => typeof image?.url === 'string')?.url ?? null;
+  return null;
+}
+
+function imageUrl(metadata) {
+  return (
+    findImage(metadata, [...WIDE_IMAGES, ...TALL_IMAGES]) ??
+    (Array.isArray(metadata?.keyImages)
+      ? metadata.keyImages.find((image) => typeof image?.url === 'string')?.url
+      : null) ??
+    null
+  );
+}
+
+// As capas verticais já estão nos metadados guardados. Preenchê-las aqui evita exigir
+// uma nova sincronização de quem já tinha a biblioteca carregada.
+async function fillPortraitCovers(database, cacheDirectory) {
+  const games = database
+    .prepare(
+      `SELECT id, external_id FROM games WHERE platform = 'epic' AND portrait_url IS NULL`,
+    )
+    .all();
+  const update = database.prepare('UPDATE games SET portrait_url = ? WHERE id = ?');
+  const found = await Promise.all(
+    games.map(async ({ id, external_id: appName }) => {
+      if (path.basename(appName) !== appName) {
+        return null;
+      }
+      try {
+        const file = path.join(cacheDirectory, 'metadata', `${appName}.json`);
+        const url = findImage(JSON.parse(await readFile(file, 'utf8')).metadata, TALL_IMAGES);
+        return url && { id, url };
+      } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) {
+          return null;
+        }
+        throw error;
+      }
+    }),
+  );
+  database.transaction(() => {
+    for (const cover of found.filter(Boolean)) {
+      update.run(cover.url, cover.id);
+    }
+  })();
 }
 
 function mapEpicLibrary(availableGames, installedGames) {
@@ -66,6 +106,7 @@ function mapEpicLibrary(availableGames, installedGames) {
         title: getText(item.app_title) ?? externalId,
         developer: getText(metadata.developer),
         coverUrl: imageUrl(metadata),
+        portraitUrl: findImage(metadata, TALL_IMAGES),
         description: getText(metadata.description),
         isDlc,
         installed: installed ? 1 : 0,
@@ -83,14 +124,15 @@ function upsertEpicGames(database, games) {
   );
   const upsertGame = database.prepare(
     `INSERT INTO games (
-      platform, external_id, title, developer, description, cover_url, is_dlc,
+      platform, external_id, title, developer, description, cover_url, portrait_url, is_dlc,
       installed, install_path, last_seen_at, created_at, updated_at
-    ) VALUES ('epic', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES ('epic', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (platform, external_id) DO UPDATE SET
       title = excluded.title,
       developer = COALESCE(excluded.developer, games.developer),
       description = COALESCE(excluded.description, games.description),
       cover_url = COALESCE(excluded.cover_url, games.cover_url),
+      portrait_url = COALESCE(excluded.portrait_url, games.portrait_url),
       is_dlc = excluded.is_dlc,
       installed = excluded.installed,
       install_path = excluded.install_path,
@@ -117,6 +159,7 @@ function upsertEpicGames(database, games) {
       game.developer,
       game.description,
       game.coverUrl,
+      game.portraitUrl,
       game.isDlc ? 1 : 0,
       game.installed,
       game.installPath,
@@ -184,6 +227,7 @@ async function syncEpicLibrary(database, legendarySession) {
 }
 
 module.exports = {
+  fillPortraitCovers,
   mapEpicLibrary,
   syncEpicLibrary,
 };

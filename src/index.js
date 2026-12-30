@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const { listGames, openDatabase } = require('./database');
+const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database');
 const { getExternalLinkUrl } = require('./external-links');
 const { getEpicGameDetails, getEpicGameSize } = require('./epic/details');
 const {
@@ -20,19 +20,27 @@ const { launchEpicGame } = require('./epic/launch');
 const { getUninstallOptions, uninstallEpicGame } = require('./epic/uninstall');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
-const { syncEpicLibrary } = require('./epic/library');
+const { fillPortraitCovers, syncEpicLibrary } = require('./epic/library');
 const {
   AUTH_HELPER_URL,
   isEpicAuthorizationRedirect,
   parseEpicAuthorizationResponse,
 } = require('./epic/authorization');
+const { keepExistingProfile } = require('./profile');
+const { StoreViews } = require('./stores');
 
 let database;
 let epicSession;
 let gameMonitor;
 const launchHistoryIds = new Map();
 let mainWindow;
+let storeViews;
 let closingEpicSession = false;
+
+// Sem os nomes do app e do Electron, que fazem alguns sites recusarem o login.
+function getBrowserUserAgent() {
+  return app.userAgentFallback.replace(/\s(?!Mozilla|AppleWebKit|Chrome|Safari)[^\s()/]+\/[^\s]+/g, '');
+}
 
 function requestEpicAuthorizationCode(signal) {
   return new Promise((resolve, reject) => {
@@ -116,9 +124,7 @@ function requestEpicAuthorizationCode(signal) {
     };
 
     signal.addEventListener('abort', onAbort, { once: true });
-    loginWindow.webContents.setUserAgent(
-      app.userAgentFallback.replace(/\sElectron\/[^\s]+/, ''),
-    );
+    loginWindow.webContents.setUserAgent(getBrowserUserAgent());
     loginWindow.webContents.on('will-redirect', interceptRedirect);
     loginWindow.webContents.on('will-navigate', interceptRedirect);
     loginWindow.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
@@ -158,37 +164,19 @@ function requestEpicAuthorizationCode(signal) {
 }
 
 function registerIpcHandlers(userDataPath) {
-  ipcMain.handle('library:getStatus', () => {
-    const total = database.prepare('SELECT COUNT(*) AS count FROM games').get();
-    const installed = database
-      .prepare('SELECT COUNT(*) AS count FROM games WHERE installed = 1')
-      .get();
-    const platforms = database
-      .prepare(
-        `SELECT platform, COUNT(*) AS count
-         FROM games
-         GROUP BY platform
-         ORDER BY platform`,
-      )
-      .all();
-    const lastSync = database
-      .prepare(
-        `SELECT started_at, status
-         FROM sync_runs
-         ORDER BY id DESC
-         LIMIT 1`,
-      )
-      .get();
-
-    return {
-      total: total.count,
-      installed: installed.count,
-      platforms,
-      lastSync: lastSync ?? null,
-    };
-  });
-
+  ipcMain.handle('library:getStatus', (_event, featured) =>
+    getLibraryStatus(database, featured),
+  );
   ipcMain.handle('library:listGames', (_event, input) => listGames(database, input));
+  ipcMain.handle('library:setFavorite', (_event, gameId, favorite) =>
+    setFavorite(database, gameId, favorite),
+  );
+  ipcMain.handle('store:show', (_event, storeId, bounds) => storeViews.show(storeId, bounds));
+  ipcMain.handle('store:hide', () => storeViews.hide());
+  ipcMain.handle('store:navigate', (_event, storeId, action) =>
+    storeViews.navigate(storeId, action),
+  );
+  ipcMain.handle('app:getVersion', () => app.getVersion());
   ipcMain.handle('app:openExternalLink', (_event, linkId) =>
     shell.openExternal(getExternalLinkUrl(linkId)),
   );
@@ -354,7 +342,10 @@ function createWindow() {
     height: 800,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#111827',
+    title: 'OneShelf',
+    icon: path.join(__dirname, 'assets/icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#0c1118',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -363,6 +354,8 @@ function createWindow() {
     },
   });
 
+  storeViews = new StoreViews(mainWindow, getBrowserUserAgent());
+
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
@@ -370,8 +363,10 @@ function createWindow() {
   }
 }
 
+keepExistingProfile(app);
+
 if (app.requestSingleInstanceLock()) {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const userDataPath = app.getPath('userData');
     database = openDatabase(path.join(userDataPath, 'biblioteca.db'));
     epicSession = new LegendarySession({
@@ -391,6 +386,11 @@ if (app.requestSingleInstanceLock()) {
       }
     });
     registerIpcHandlers(userDataPath);
+    try {
+      await fillPortraitCovers(database, epicSession.cacheDirectory);
+    } catch (error) {
+      console.error('Não foi possível carregar as capas verticais.', error);
+    }
     createWindow();
 
     app.on('activate', () => {
