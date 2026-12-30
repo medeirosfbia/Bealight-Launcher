@@ -4,7 +4,8 @@ import type { InstallChoice, InstallOptions, WineSettings } from './InstallDialo
 import type { UninstallChoice, UninstallOptions } from './UninstallDialog';
 
 export type StoreId = 'epic' | 'steam';
-export type StoreFilter = 'any' | StoreId;
+// 'external' reúne os jogos de fora das lojas, adicionados manualmente.
+export type StoreFilter = 'any' | StoreId | 'external';
 export type InstallationFilter = 'any' | 'installed' | 'not-installed';
 // O que a faixa de destaque da biblioteca mostra.
 export type Featured = 'recent' | 'installed' | 'favorites' | 'off';
@@ -23,6 +24,9 @@ export const storeNames: Record<StoreId, string> = {
 };
 
 export function getStoreName(platform: string): string {
+  if (platform === 'external') {
+    return 'Adicionado manualmente';
+  }
   return storeNames[platform.toLowerCase() as StoreId] ?? platform;
 }
 
@@ -39,7 +43,7 @@ export interface LibraryStatus {
   total: number;
   installed: number;
   featured: Array<Game & { last_launched_at: string | null }>;
-  stores: Array<{ id: StoreId; total: number; installed: number; lastSync: SyncRun | null }>;
+  stores: Array<{ id: StoreId | 'external'; total: number; installed: number; lastSync: SyncRun | null }>;
   collections: Record<Exclude<Collection, 'games'>, number>;
 }
 
@@ -154,6 +158,7 @@ declare global {
       stopEpicGame: (gameId: number) => Promise<void>;
       openEpicGameLog: (gameId: number) => Promise<void>;
       onEpicGameRun: (listener: (run: GameRun) => void) => () => void;
+      launchHeroicGame: (gameId: number) => Promise<void>;
       launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
       cancelEpicGameOperation: () => Promise<void>;
       onEpicGameProgress: (

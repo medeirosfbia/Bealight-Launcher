@@ -120,6 +120,7 @@ describe('library game filters', () => {
         stores: [
           { id: 'epic', total: 1, installed: 0, lastSync: null },
           { id: 'steam', total: 2, installed: 1, lastSync: null },
+          { id: 'external', total: 0, installed: 0, lastSync: null },
         ],
         collections: { favorites: 2, dlc: 1, family: 1, free: 1 },
       });

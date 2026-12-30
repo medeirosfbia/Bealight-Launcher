@@ -101,8 +101,10 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     begin('launch', game);
     setNotice(null);
     try {
-      await window.biblioteca?.launchEpicGame(game.id);
-      if (game.installed_by === 'heroic') {
+      if (game.installed_by !== 'heroic') {
+        await window.biblioteca?.launchEpicGame(game.id);
+      } else {
+        await window.biblioteca?.launchHeroicGame(game.id);
         notify('success', describeFor(game, 'Abrindo pelo Heroic…'));
         onLibraryChange();
       }

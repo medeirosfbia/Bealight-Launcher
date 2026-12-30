@@ -132,7 +132,10 @@ const gameSections = new Set([
   'favorites',
 ]);
 
-const storeFilters = new Set(['any', 'steam', 'epic']);
+const storeFilters = new Set(['any', 'steam', 'epic', 'external']);
+
+// Um jogo de fora das lojas só existe na biblioteca enquanto está instalado.
+const LISTED = "NOT (g.platform = 'external' AND COALESCE(g.installed, 0) = 0)";
 const installationFilters = new Set(['any', 'installed', 'not-installed']);
 
 function listGames(database, input) {
@@ -154,7 +157,7 @@ function listGames(database, input) {
     throw new TypeError('Filtro de instalação inválido');
   }
 
-  const conditions = [];
+  const conditions = [LISTED];
   const parameters = [];
 
   if (section === 'steam') {
@@ -195,7 +198,6 @@ function listGames(database, input) {
     parameters.push(`%${escapedSearch}%`);
   }
 
-  const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   return database
     .prepare(
       `SELECT g.id, g.platform, g.external_id, g.title, g.developer,
@@ -204,7 +206,7 @@ function listGames(database, input) {
               GROUP_CONCAT(DISTINCT ar.access_type) AS access_types
        FROM games g
        LEFT JOIN access_records ar ON ar.game_id = g.id
-       ${whereClause}
+       WHERE ${conditions.join(' AND ')}
        GROUP BY g.id
        ORDER BY g.title COLLATE NOCASE
        LIMIT 5000`,
@@ -215,7 +217,7 @@ function listGames(database, input) {
 // Números mostrados na biblioteca. Conteúdos adicionais não contam como jogos.
 function getLibraryStatus(database, featured = 'installed') {
   const count = (condition) =>
-    database.prepare(`SELECT COUNT(*) AS count FROM games g WHERE ${condition}`).get().count;
+    database.prepare(`SELECT COUNT(*) AS count FROM games g WHERE ${LISTED} AND ${condition}`).get().count;
   const withAccess = (type) =>
     count(
       `EXISTS (SELECT 1 FROM access_records ar
@@ -224,7 +226,7 @@ function getLibraryStatus(database, featured = 'installed') {
   const lastSync = database.prepare(
     `SELECT started_at, status FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 1`,
   );
-  const stores = ['epic', 'steam'].map((id) => ({
+  const stores = ['epic', 'steam', 'external'].map((id) => ({
     id,
     total: count(`g.is_dlc = 0 AND LOWER(g.platform) = '${id}'`),
     installed: count(`g.is_dlc = 0 AND g.installed = 1 AND LOWER(g.platform) = '${id}'`),
@@ -270,7 +272,7 @@ function listFeaturedGames(database, featured) {
                   COALESCE(g.last_played_at, '')
                 ), '') AS last_launched_at
          FROM games g
-         WHERE g.is_dlc = 0
+         WHERE g.is_dlc = 0 AND ${LISTED}
        )
        WHERE ${featuredConditions[featured]}
        ORDER BY last_launched_at IS NULL, last_launched_at DESC, title COLLATE NOCASE

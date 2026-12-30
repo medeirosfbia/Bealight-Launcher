@@ -4,10 +4,24 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const { openDatabase } = require('./database.js');
-const { launchHeroicGame, refreshHeroicInstalls } = require('./heroic.js');
+const { getLibraryStatus, listGames } = require('./database.js');
+const {
+  launchHeroicGame,
+  refreshHeroicInstalls,
+  refreshHeroicSideloads,
+} = require('./heroic.js');
 
 let home: string;
 let database: any;
+
+function writeSideloads(games: object[]) {
+  const directory = path.join(
+    home,
+    '.var/app/com.heroicgameslauncher.hgl/config/heroic/sideload_apps',
+  );
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(path.join(directory, 'library.json'), JSON.stringify({ games }));
+}
 
 function writeInstalls(games: Record<string, object>) {
   const directory = path.join(
@@ -64,17 +78,53 @@ it('marks and unmarks Heroic installs without touching the ones made by this app
   expect(read('A')).toEqual({ installed: 0, installed_by: null, install_path: null });
 });
 
+it('lists games added by hand to Heroic only while they exist', async () => {
+  const executable = path.join(home, 'game.exe');
+  writeFileSync(executable, '');
+  const game = {
+    app_name: 'X',
+    title: 'Manual',
+    is_installed: true,
+    install: { executable },
+    art_cover: 'https://example.com/a.png',
+    art_square: 'file:///etc/passwd',
+  };
+  writeSideloads([
+    game,
+    { ...game, app_name: 'Y', install: { executable: path.join(home, 'missing.exe') } },
+  ]);
+
+  expect(await refreshHeroicSideloads(database, home)).toBe(true);
+  expect(listGames(database, { store: 'external' })).toMatchObject([
+    {
+      title: 'Manual',
+      installed: 1,
+      installed_by: 'heroic',
+      install_path: home,
+      cover_url: 'https://example.com/a.png',
+      portrait_url: null,
+    },
+  ]);
+  expect(await refreshHeroicSideloads(database, home)).toBe(false);
+
+  writeSideloads([]);
+  expect(await refreshHeroicSideloads(database, home)).toBe(true);
+  expect(listGames(database, {})).toEqual([]);
+  expect(getLibraryStatus(database).total).toBe(0);
+});
+
 it.skipIf(process.platform !== 'linux')('launches through Heroic without its window', async () => {
   const command = path.join(home, 'flatpak');
   writeFileSync(command, `#!/bin/sh\nprintf '%s ' "$@" > "${home}/output"\n`);
   chmodSync(command, 0o755);
   writeInstalls({ A: { install_path: home } });
 
-  await launchHeroicGame('A', home, { PATH: home });
+  const game = { platform: 'epic', external_id: 'A' };
+  await launchHeroicGame(game, home, { PATH: home });
   await vi.waitFor(() =>
     expect(readFileSync(path.join(home, 'output'), 'utf8')).toBe(
       'run com.heroicgameslauncher.hgl --no-gui heroic://launch?appName=A&runner=legendary ',
     ),
   );
-  await expect(launchHeroicGame('B', home, { PATH: home })).rejects.toThrow('não está mais');
+  await expect(launchHeroicGame({ ...game, external_id: 'B' }, home, { PATH: home })).rejects.toThrow('não está mais');
 });

@@ -25,6 +25,7 @@ export function GamePage(props: Props) {
 
   const { action, target, progress } = actions;
   const isEpic = game.platform.toLowerCase() === 'epic';
+  const isExternal = game.platform === 'external';
   const installed = game.installed === 1;
   const byHeroic = game.installed_by === 'heroic';
   // Operação em andamento neste jogo; em outro jogo, só bloqueia os botões.
@@ -113,7 +114,7 @@ export function GamePage(props: Props) {
       </div>
 
       <div className="game-body">
-        {isEpic && !game.is_dlc && (
+        {(isEpic || isExternal) && !game.is_dlc && (
           <div className="game-actions">
             {mainAction}
             {viewedAction === 'install' ? (
@@ -215,6 +216,13 @@ export function GamePage(props: Props) {
           />
         ) : isSteam(game) ? (
           <SteamGameDetails game={game} />
+        ) : isExternal ? (
+          <dl className="game-facts">
+            <div>
+              <dt>Instalado em</dt>
+              <dd>{game.install_path}</dd>
+            </div>
+          </dl>
         ) : (
           <p className="game-description">
             {game.description ?? 'Nenhuma descrição foi fornecida pela loja.'}

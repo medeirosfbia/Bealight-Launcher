@@ -64,7 +64,8 @@ sozinhos. Os da família que não estão instalados ainda não são importados.
 
 Os jogos da Epic que o Heroic instalou aparecem como instalados. O app só lê os arquivos
 dele: jogar abre o jogo pelo próprio Heroic, com o prefixo e os saves de lá, e desinstalar
-continua sendo feito nele. Jogos adicionados manualmente ao Heroic não são importados.
+continua sendo feito nele. Os jogos adicionados manualmente ao Heroic também aparecem, em
+"Outros", enquanto o executável existir.
 
 ## Lojas
 

@@ -84,9 +84,12 @@ export function Library(props: Props) {
     if (id === 'any') {
       return countGames(status.total, status.installed);
     }
-    const storeAccount = id === 'steam' ? steam : account;
     const store = status.stores.find((item) => item.id === id);
     const counts = countGames(store?.total ?? 0, store?.installed ?? 0);
+    if (id === 'external') {
+      return `${counts}. Adicionados manualmente ao Heroic`;
+    }
+    const storeAccount = id === 'steam' ? steam : account;
     if (storeAccount.operation === 'sync') {
       return `${counts}. Sincronizando…`;
     }
@@ -99,6 +102,14 @@ export function Library(props: Props) {
   };
   const countStore = (id: StoreFilter) =>
     id === 'any' ? status?.total : status?.stores.find((store) => store.id === id)?.total;
+  const storeTabs: Array<[StoreFilter, string]> = [
+    ['any', 'Todas'],
+    ['epic', storeNames.epic],
+    ['steam', storeNames.steam],
+  ];
+  if (filter.store === 'external' || countStore('external')) {
+    storeTabs.push(['external', 'Outros']);
+  }
   const canLaunch = (game: Game) => actions.canLaunch(game, account.connected);
   const accounts = [account, steam];
   const connectedAccounts = accounts.filter((item) => item.connected === true);
@@ -128,6 +139,9 @@ export function Library(props: Props) {
       return connectedAccounts.length > 0
         ? 'Sincronize para trazer seus jogos.'
         : 'Conecte suas contas para trazer seus jogos.';
+    }
+    if (filter.store === 'external') {
+      return 'Os jogos adicionados manualmente ao Heroic aparecem aqui.';
     }
     const name = storeNames[filter.store];
     return (filter.store === 'steam' ? steam : account).connected
@@ -245,14 +259,14 @@ export function Library(props: Props) {
       <div className="library-body">
         <div className="library-filters">
           <div className="store-tabs" role="group" aria-label="Filtrar por loja">
-            {(['any', 'epic', 'steam'] as StoreFilter[]).map((id) => (
+            {storeTabs.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={filter.store === id}
                 onClick={() => onFilter({ store: id })}
               >
-                {id === 'any' ? 'Todas as lojas' : storeNames[id]}
+                {label}
                 <span>{countStore(id) ?? ''}</span>
               </button>
             ))}

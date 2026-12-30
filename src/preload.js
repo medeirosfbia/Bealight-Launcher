@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('biblioteca', {
     ipcRenderer.on('epic:gameRun', handler);
     return () => ipcRenderer.removeListener('epic:gameRun', handler);
   },
+  launchHeroicGame: (gameId) => ipcRenderer.invoke('heroic:launchGame', gameId),
   launchEpicGame: (gameId) => ipcRenderer.invoke('epic:launchGame', gameId),
   cancelEpicGameOperation: () => ipcRenderer.invoke('epic:cancelGameOperation'),
   onEpicGameProgress: (listener) => {

@@ -26,7 +26,7 @@ const {
   isEpicAuthorizationRedirect,
   parseEpicAuthorizationResponse,
 } = require('./epic/authorization');
-const { launchHeroicGame, refreshHeroicInstalls } = require('./heroic');
+const { launchHeroicGame, refreshHeroicInstalls, refreshHeroicSideloads } = require('./heroic');
 const { SteamAccount, validateAccount } = require('./steam/account');
 const { openSteamInBackground } = require('./steam/client');
 const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./steam/library');
@@ -290,15 +290,25 @@ function registerIpcHandlers(userDataPath) {
       throw new Error('Não foi possível abrir o log do jogo.');
     }
   });
+  ipcMain.handle('heroic:launchGame', async (_event, gameId) => {
+    const game =
+      Number.isSafeInteger(gameId) &&
+      database
+        .prepare(
+          `SELECT id, platform, external_id FROM games
+           WHERE id = ? AND installed = 1 AND installed_by = 'heroic'`,
+        )
+        .get(gameId);
+    if (!game) {
+      throw new Error('Este jogo não está instalado pelo Heroic.');
+    }
+    await launchHeroicGame(game, app.getPath('home'));
+    recordLaunch(game.id);
+  });
   ipcMain.handle('epic:launchGame', async (_event, gameId) => {
     const game = getEpicGame(gameId);
-    if (!game.installed) {
+    if (!game.installed || game.installed_by) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
-    }
-    if (game.installed_by === 'heroic') {
-      await launchHeroicGame(game.external_id, app.getPath('home'));
-      recordLaunch(game.id);
-      return { cancelled: false };
     }
     await launchEpicGame(epicSession, gameMonitor, game, async () => {
       const command = await getLaunchCommand(database, app.getPath('home'), game);
@@ -406,6 +416,7 @@ async function refreshInstalls() {
     const results = await Promise.allSettled([
       refreshSteamInstalls(database, home),
       refreshHeroicInstalls(database, home),
+      refreshHeroicSideloads(database, home),
     ]);
     for (const { reason } of results.filter((result) => result.status === 'rejected')) {
       console.error('Não foi possível conferir os jogos instalados por outro programa.', reason);
