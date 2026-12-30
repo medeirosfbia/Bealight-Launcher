@@ -93,6 +93,7 @@ declare global {
         section: string;
         search: string;
       }) => Promise<Game[]>;
+      openExternalLink: (linkId: 'legendary-source') => Promise<void>;
       checkEpicEngine: () => Promise<{
         version: string;
         versionOutput: string;
@@ -655,6 +656,33 @@ function App() {
                   Login em janela isolada, sem copiar códigos. Depois de conectar,
                   o Legendary sincroniza sua biblioteca automaticamente; você
                   também pode atualizá-la quando quiser.
+                </p>
+                <p className="legal-notice">
+                  Usa o Legendary, programa separado sob a licença
+                  GPL-3.0-or-later. Código-fonte:{' '}
+                  <button
+                    type="button"
+                    role="link"
+                    className="link-button"
+                    disabled={!window.biblioteca}
+                    onClick={() => {
+                      void window.biblioteca
+                        ?.openExternalLink('legendary-source')
+                        .catch((error: unknown) => {
+                          console.error('Não foi possível abrir o link do Legendary.', error);
+                          setEpicError('Não foi possível abrir o link no navegador.');
+                        });
+                    }}
+                  >
+                    github.com/legendary-gl/legendary
+                  </button>
+                  .
+                </p>
+                <p className="legal-notice">
+                  Este aplicativo não é afiliado à Epic Games nem endossado por
+                  ela. O Legendary não é um cliente oficial: o uso pode estar
+                  sujeito a restrições nos termos da Epic, com possível risco
+                  para a sua conta.
                 </p>
               </div>
               <div className="integration-actions">

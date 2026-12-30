@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { listGames, openDatabase } = require('./database');
+const { getExternalLinkUrl } = require('./external-links');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
 const { syncEpicLibrary } = require('./epic/library');
@@ -171,6 +172,9 @@ function registerIpcHandlers(userDataPath) {
   });
 
   ipcMain.handle('library:listGames', (_event, input) => listGames(database, input));
+  ipcMain.handle('app:openExternalLink', (_event, linkId) =>
+    shell.openExternal(getExternalLinkUrl(linkId)),
+  );
   ipcMain.handle('epic:checkEngine', () => ensureLegendary(userDataPath));
   ipcMain.handle('epic:getStatus', async () => {
     const epicStatus = await epicSession.getStatus();

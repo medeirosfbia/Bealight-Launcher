@@ -7,7 +7,6 @@ Aplicação desktop Electron para reunir bibliotecas Steam e Epic/Heroic.
 Na raiz deste projeto:
 
 ```bash
-cd app
 npm install
 npm start
 ```
@@ -18,7 +17,6 @@ Os arquivos JSON originais não são modificados pela aplicação.
 ## Testes
 
 ```bash
-cd app
 npm test
 npm run typecheck
 ```
@@ -29,6 +27,8 @@ npm run typecheck
 - A comunicação ocorre por IPC com `contextIsolation`.
 - Os canais disponíveis são expostos em uma API limitada pelo preload.
 - Comandos não são recebidos como shell arbitrário.
+- Links externos abrem no navegador do sistema. O renderer envia apenas um
+  identificador, e o processo principal abre somente URLs de uma lista fixa.
 - A sessão Epic é cifrada com `safeStorage`; o login exige backend seguro do
   sistema operacional. No Linux, o app recusa o backend `basic_text`.
 - O login ocorre em uma janela isolada e temporária; o código de autorização
@@ -47,7 +47,7 @@ histórico; também oferece atualização manual.
 ## Investigação da integração Epic
 
 - O [Heroic declara usar Legendary](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher)
-  como backend para Epic; o [Legendary independente](https://github.com/derrod/legendary)
+  como backend para Epic; o [Legendary independente](https://github.com/legendary-gl/legendary)
   oferece autenticação, listagem, instalação, atualização e inicialização de jogos.
 - A documentação da Epic para launchers de terceiros descreve o uso de um
   exchange code fornecido pelo Epic Games Launcher ao jogo. Ela não documenta
@@ -75,3 +75,30 @@ histórico; também oferece atualização manual.
 - O app gerencia a instalação do binário estável oficial por usuário, valida o
   SHA-256 publicado na API de releases do GitHub e não altera o sistema. O
   botão “Instalar / verificar Legendary” em Configurações executa essa etapa.
+
+### Pré-requisitos do login Epic
+
+O código já contém um fluxo de login. Antes de considerá-lo pronto para
+distribuição, é preciso concluir estes itens:
+
+- [ ] Mostrar o aviso de risco e pedir confirmação do usuário antes de iniciar o
+  login. Hoje o aviso aparece em Configurações, mas não há confirmação.
+- [ ] Resolver o armazenamento dos tokens, que o Legendary grava em texto puro no
+  `user.json`. Hoje o app cifra a credencial persistente com `safeStorage`, mas
+  o `user.json` ainda existe em texto puro, em tmpfs privado, durante as
+  operações. Falta decidir se essa proteção é suficiente. Esse mecanismo só
+  funciona no Linux.
+- [ ] Revisar o [EULA da Epic Games Store](https://legal.epicgames.com/store/eula).
+
+## Licenças e avisos
+
+- O OneShelf (Biblioteca Unificada) é distribuído sob a [licença MIT](LICENSE).
+- O Legendary é um programa separado, licenciado sob GPL-3.0-or-later
+  ([código-fonte](https://github.com/legendary-gl/legendary),
+  [licença](https://github.com/legendary-gl/legendary/blob/master/LICENSE)).
+  O app baixa o binário do repositório oficial e o executa como processo
+  independente. O OneShelf não inclui o binário no instalador nem copia ou
+  modifica o código do Legendary.
+- O OneShelf não é afiliado à Epic Games nem endossado por ela.
+- O Legendary não é um cliente oficial da Epic. O uso pode estar sujeito a
+  restrições nos termos da Epic, com possível risco para a conta do usuário.

@@ -327,6 +327,24 @@ button {
   line-height: 1.55;
 }
 
+.settings-list .legal-notice {
+  font-size: 12px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  color: #9dbdff;
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  color: inherit;
+  cursor: default;
+}
+
 .secondary-button {
   min-height: 42px;
   padding: 10px 14px;
@@ -345,6 +363,7 @@ button {
 }
 
 .secondary-button:focus-visible,
+.link-button:focus-visible,
 .sidebar button:focus-visible,
 .search-field input:focus-visible,
 .authorization-field input:focus-visible {

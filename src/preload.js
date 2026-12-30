@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('biblioteca', {
   getStatus: () => ipcRenderer.invoke('library:getStatus'),
   listGames: (filter) => ipcRenderer.invoke('library:listGames', filter),
+  openExternalLink: (linkId) => ipcRenderer.invoke('app:openExternalLink', linkId),
   checkEpicEngine: () => ipcRenderer.invoke('epic:checkEngine'),
   getEpicStatus: () => ipcRenderer.invoke('epic:getStatus'),
   beginEpicLogin: () => ipcRenderer.invoke('epic:beginLogin'),
