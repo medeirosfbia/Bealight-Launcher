@@ -26,7 +26,9 @@ const {
   isEpicAuthorizationRedirect,
   parseEpicAuthorizationResponse,
 } = require('./epic/authorization');
+const { launchHeroicGame, refreshHeroicInstalls } = require('./heroic');
 const { SteamAccount, validateAccount } = require('./steam/account');
+const { openSteamInBackground } = require('./steam/client');
 const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./steam/library');
 const { findLocalAccount } = require('./steam/local');
 const { keepExistingProfile } = require('./profile');
@@ -40,6 +42,7 @@ const launchHistoryIds = new Map();
 let mainWindow;
 let storeViews;
 let closingEpicSession = false;
+let refreshingInstalls = false;
 
 function requestEpicAuthorizationCode(signal) {
   return new Promise((resolve, reject) => {
@@ -198,7 +201,7 @@ function registerIpcHandlers(userDataPath) {
     epicSession.beginLogin(requestEpicAuthorizationCode),
   );
   ipcMain.handle('epic:cancelLogin', () => epicSession.cancelLogin());
-  ipcMain.handle('epic:syncLibrary', () => syncEpicLibrary(database, epicSession));
+  ipcMain.handle('epic:syncLibrary', synchronizeEpic);
   ipcMain.handle('epic:disconnect', () => epicSession.disconnect());
   ipcMain.handle('epic:cancelGameOperation', () => epicSession.cancelGameOperation());
   ipcMain.handle('epic:getGameDetails', async (_event, gameId) => {
@@ -231,6 +234,9 @@ function registerIpcHandlers(userDataPath) {
   });
   ipcMain.handle('epic:installGame', async (event, gameId, choice) => {
     const game = getEpicGame(gameId);
+    if (game.installed_by) {
+      throw new Error('Este jogo já está instalado por outro programa.');
+    }
     const installDirectory = assertDirectoryPath(choice?.installDirectory);
     await saveGameSettings(database, app.getPath('home'), game, choice);
     saveInstallDirectory(database, installDirectory);
@@ -252,7 +258,7 @@ function registerIpcHandlers(userDataPath) {
     );
     if (!result.cancelled) {
       try {
-        await syncEpicLibrary(database, epicSession);
+        await synchronizeEpic();
       } catch (error) {
         console.error('O jogo foi instalado, mas a biblioteca Epic não pôde ser atualizada.', error);
         database
@@ -289,6 +295,11 @@ function registerIpcHandlers(userDataPath) {
     if (!game.installed) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
     }
+    if (game.installed_by === 'heroic') {
+      await launchHeroicGame(game.external_id, app.getPath('home'));
+      recordLaunch(game.id);
+      return { cancelled: false };
+    }
     await launchEpicGame(epicSession, gameMonitor, game, async () => {
       const command = await getLaunchCommand(database, app.getPath('home'), game);
       if (process.platform !== 'linux') {
@@ -303,10 +314,7 @@ function registerIpcHandlers(userDataPath) {
         },
       };
     });
-    const launch = database
-      .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
-      .run(game.id, new Date().toISOString());
-    launchHistoryIds.set(game.id, launch.lastInsertRowid);
+    launchHistoryIds.set(game.id, recordLaunch(game.id));
     return { cancelled: false };
   });
 }
@@ -357,27 +365,56 @@ function registerSteamHandlers() {
     }
     const url = getSteamActionUrl(action, game.external_id);
     try {
-      await shell.openExternal(url);
-    } catch {
+      // Instalar e desinstalar continuam na janela da Steam; jogar não precisa dela.
+      if (action !== 'play' || !(await openSteamInBackground(url))) {
+        await shell.openExternal(url);
+      }
+    } catch (error) {
+      console.error('Não foi possível abrir a Steam.', error);
       throw new Error('Não foi possível abrir a Steam. Confira se ela está instalada.');
     }
     if (action === 'play') {
-      database
-        .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
-        .run(game.id, new Date().toISOString());
+      recordLaunch(game.id);
     }
   });
 }
 
-async function refreshSteam() {
+function recordLaunch(gameId) {
+  return database
+    .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
+    .run(gameId, new Date().toISOString()).lastInsertRowid;
+}
+
+async function synchronizeEpic() {
+  const result = await syncEpicLibrary(database, epicSession);
   try {
-    if (database && (await refreshSteamInstalls(database, app.getPath('home')))) {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('library:changed');
-      }
-    }
+    await refreshHeroicInstalls(database, app.getPath('home'));
   } catch (error) {
-    console.error('Não foi possível conferir os jogos instalados pela Steam.', error);
+    console.error('Não foi possível conferir os jogos instalados pelo Heroic.', error);
+  }
+  return result;
+}
+
+// Confere o que outros programas instalaram ou removeram enquanto a janela estava inativa.
+async function refreshInstalls() {
+  if (!database || refreshingInstalls) {
+    return;
+  }
+  refreshingInstalls = true;
+  const home = app.getPath('home');
+  try {
+    const results = await Promise.allSettled([
+      refreshSteamInstalls(database, home),
+      refreshHeroicInstalls(database, home),
+    ]);
+    for (const { reason } of results.filter((result) => result.status === 'rejected')) {
+      console.error('Não foi possível conferir os jogos instalados por outro programa.', reason);
+    }
+    if (results.some((result) => result.value) && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('library:changed');
+    }
+  } finally {
+    refreshingInstalls = false;
   }
 }
 
@@ -387,7 +424,7 @@ function getEpicGame(id) {
   }
   const game = database
     .prepare(
-      `SELECT id, external_id, title, installed, install_path, is_dlc
+      `SELECT id, external_id, title, installed, installed_by, install_path, is_dlc
        FROM games
        WHERE id = ? AND platform = 'epic'`,
     )
@@ -424,8 +461,8 @@ function createWindow() {
     },
   });
 
-  // A pessoa instala e remove jogos na Steam e volta para cá.
-  mainWindow.on('focus', () => void refreshSteam());
+  mainWindow.on('focus', () => void refreshInstalls());
+  mainWindow.webContents.once('did-finish-load', () => void refreshInstalls());
 
   storeViews = new StoreViews(mainWindow);
 

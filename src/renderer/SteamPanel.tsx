@@ -25,7 +25,7 @@ export function SteamPanel({ account }: { account: SteamAccount }) {
         <>
           <p>
             Seus jogos e o tempo jogado vêm desta conta. Instalar e jogar acontecem pelo programa da
-            Steam. Os jogos da família ainda não aparecem.
+            Steam. Da família, só aparecem os já instalados.
           </p>
           <div className="panel-actions">
             <button

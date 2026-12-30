@@ -136,6 +136,7 @@ function upsertEpicGames(database, games) {
       is_dlc = excluded.is_dlc,
       installed = excluded.installed,
       install_path = excluded.install_path,
+      installed_by = NULL,
       last_seen_at = excluded.last_seen_at,
       updated_at = excluded.updated_at`,
   );

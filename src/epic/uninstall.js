@@ -106,6 +106,9 @@ async function uninstallEpicGame(database, session, home, game, choice, logPath)
   if (!game.installed) {
     throw new Error('Este jogo não está instalado.');
   }
+  if (game.installed_by) {
+    throw new Error('Este jogo foi instalado por outro programa. Desinstale-o por lá.');
+  }
   const { winePrefix, prefixState } = await getUninstallOptions(database, home, game);
   const removesPrefix = choice?.removePrefix === true;
   if (removesPrefix && prefixState === 'shared') {
@@ -130,7 +133,10 @@ async function uninstallEpicGame(database, session, home, game, choice, logPath)
   );
   const now = new Date().toISOString();
   for (const row of database
-    .prepare("SELECT id, external_id FROM games WHERE platform = 'epic' AND installed = 1")
+    .prepare(
+      `SELECT id, external_id FROM games
+       WHERE platform = 'epic' AND installed = 1 AND installed_by IS NULL`,
+    )
     .all()) {
     if (!installed.has(row.external_id)) {
       markUninstalled.run(now, row.id);

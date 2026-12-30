@@ -13,10 +13,10 @@ const { findLocalAccount, parseVdf, readInstalledGames } = require('./local.js')
 const account = { key: 'a'.repeat(32), steamId: '76561190000000001' };
 let home: string;
 
-function writeManifest(appId: number, flags: number) {
+function writeManifest(appId: number, flags: number, owner = account.steamId) {
   writeFileSync(
     path.join(home, `.local/share/Steam/steamapps/appmanifest_${appId}.acf`),
-    `"AppState"\n{\n"appid" "${appId}"\n"StateFlags" "${flags}"\n"installdir" "Game ${appId}"\n}`,
+    `"AppState"\n{\n"appid" "${appId}"\n"StateFlags" "${flags}"\n"installdir" "Game ${appId}"\n"LastOwner" "${owner}"\n}`,
   );
 }
 
@@ -122,6 +122,26 @@ describe('Steam library', () => {
       expect(
         await syncSteamLibrary(database, account, home, createFetch()),
       ).toMatchObject({ added: 0, updated: 2 });
+    } finally {
+      database.close();
+    }
+  });
+
+  it('adds installed family games by itself and asks the store about tools only once', async () => {
+    writeManifest(10, 4, '76561190000000009');
+    writeManifest(30, 4);
+    const database = openDatabase(path.join(home, 'biblioteca.db'));
+    try {
+      const store = createFetch();
+      expect(await refreshSteamInstalls(database, home, store)).toBe(true);
+      expect(listGames(database, {})).toMatchObject([
+        { title: 'Ten HD', installed: 1, access_types: 'family_shared' },
+      ]);
+      expect(await refreshSteamInstalls(database, home, store)).toBe(false);
+      expect(store).toHaveBeenCalledTimes(1);
+
+      await syncSteamLibrary(database, account, home, createFetch());
+      expect(listGames(database, { search: 'Ten' })).toMatchObject([{ access_types: 'owned' }]);
     } finally {
       database.close();
     }

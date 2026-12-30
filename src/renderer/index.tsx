@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/hanken-grotesk/wght.css';
 import { AccountsPage } from './AccountsPage';
+import { GameDialogs, type GameDialog } from './GameDialogs';
+import { GameMenu, type MenuTarget } from './GameMenu';
 import { GameNotice } from './GameNotice';
 import { GamePage } from './GamePage';
 import { Library } from './Library';
@@ -37,6 +39,8 @@ function App() {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const [dialog, setDialog] = useState<GameDialog | null>(null);
   const libraryScroll = useRef(0);
 
   const reloadLibrary = () => setRefresh((current) => current + 1);
@@ -79,13 +83,13 @@ function App() {
     };
   }, [filter, featured, refresh]);
 
-  // Um jogo instalado ou removido pela Steam muda também a página que está aberta.
+  // Um jogo instalado ou removido por outro programa muda também a página que está aberta.
   useEffect(
     () =>
       window.biblioteca?.onLibraryChange(() => {
         reloadLibrary();
         void window.biblioteca
-          ?.listGames({ store: 'steam' })
+          ?.listGames({})
           .then((list) =>
             setSelectedGame((game) => list.find((item) => item.id === game?.id) ?? game),
           )
@@ -104,6 +108,11 @@ function App() {
     if (next.name !== 'library') {
       window.scrollTo(0, 0);
     }
+  };
+
+  const openGame = (game: Game) => {
+    setSelectedGame(game);
+    navigate({ name: 'game' });
   };
 
   const toggleFavorite = (game: Game) => {
@@ -136,12 +145,14 @@ function App() {
             actions={actions}
             scrollPosition={libraryScroll.current}
             onFilter={(change) => setFilter((current) => ({ ...current, ...change }))}
-            onOpen={(game) => {
-              setSelectedGame(game);
-              navigate({ name: 'game' });
-            }}
+            onOpen={openGame}
             onFavorite={toggleFavorite}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
+            onMenu={(game, event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu({ game, x: event.clientX, y: event.clientY });
+            }}
           />
         )}
         {page.name === 'game' && selectedGame && (
@@ -153,6 +164,7 @@ function App() {
             onBack={() => navigate({ name: 'library' })}
             onFavorite={toggleFavorite}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
+            onDialog={setDialog}
           />
         )}
         {page.name === 'store' && <StorePage key={page.store} store={page.store} />}
@@ -181,6 +193,20 @@ function App() {
           <Toasts toasts={toasts} onDismiss={dismiss} />
         </div>
       </main>
+      {menu && (
+        <GameMenu
+          target={menu}
+          connected={account.connected}
+          actions={actions}
+          onOpen={openGame}
+          onFavorite={toggleFavorite}
+          onDialog={setDialog}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {dialog && (
+        <GameDialogs dialog={dialog} actions={actions} onClose={() => setDialog(null)} />
+      )}
     </div>
   );
 }

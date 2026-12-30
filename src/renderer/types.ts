@@ -62,6 +62,8 @@ export interface Game {
   is_dlc: number;
   installed: number | null;
   install_path: string | null;
+  // Preenchido quando outro programa instalou o jogo.
+  installed_by: 'heroic' | null;
   playtime_minutes: number | null;
   last_played_at?: string | null;
   favorite: number;

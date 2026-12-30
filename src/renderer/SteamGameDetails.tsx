@@ -1,12 +1,22 @@
 import type { Game } from './types';
 
-function formatPlaytime(minutes: number | null): string {
-  if (!minutes) {
+function formatPlaytime(minutes: number | null): string | null {
+  if (minutes === null) {
+    return null;
+  }
+  if (minutes === 0) {
     return 'Nunca jogado';
   }
   return minutes < 60
     ? `${minutes} min`
     : `${(minutes / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
+}
+
+function describeAccess(types: string | null): string {
+  if (types?.includes('family_shared')) {
+    return 'Família Steam';
+  }
+  return types?.includes('free_to_play') ? 'Gratuito' : 'Comprado ou resgatado';
 }
 
 export function SteamGameDetails({ game }: { game: Game }) {
@@ -18,7 +28,7 @@ export function SteamGameDetails({ game }: { game: Game }) {
         new Date(game.last_played_at).toLocaleDateString('pt-BR', { dateStyle: 'long' }),
     ],
     ['Desenvolvedor', game.developer],
-    ['Acesso', game.access_types?.includes('free_to_play') ? 'Gratuito' : 'Comprado ou resgatado'],
+    ['Acesso', describeAccess(game.access_types)],
     ['Instalado em', game.install_path],
   ];
   return (

@@ -54,7 +54,17 @@ Em Contas, a pessoa cola uma chave da API da Steam. Com ela o app lê os jogos c
 gratuitos já jogados, o tempo de jogo e a última vez. Capas e descrições vêm da loja, em
 português. O que está instalado vem dos arquivos do cliente da Steam, relidos sempre que a
 janela volta a ficar ativa. Instalar, jogar e desinstalar abrem o próprio cliente por
-endereços `steam://`. Os jogos do Family Sharing ainda não são importados.
+endereços `steam://`. No Linux, ao jogar com a Steam fechada, ela
+inicia na bandeja (`-silent`).
+
+Jogos instalados pela Steam que não são da conta, como os da família, entram na biblioteca
+sozinhos. Os da família que não estão instalados ainda não são importados.
+
+## Jogos instalados pelo Heroic
+
+Os jogos da Epic que o Heroic instalou aparecem como instalados. O app só lê os arquivos
+dele: jogar abre o jogo pelo próprio Heroic, com o prefixo e os saves de lá, e desinstalar
+continua sendo feito nele. Jogos adicionados manualmente ao Heroic não são importados.
 
 ## Lojas
 

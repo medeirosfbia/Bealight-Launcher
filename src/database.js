@@ -113,6 +113,11 @@ const migrations = [
     version: 4,
     statements: ['ALTER TABLE games ADD COLUMN portrait_url TEXT'],
   },
+  {
+    // Outro programa que instalou o jogo, como 'heroic'. Vazio quando foi este app ou a loja.
+    version: 5,
+    statements: ['ALTER TABLE games ADD COLUMN installed_by TEXT'],
+  },
 ];
 
 const gameSections = new Set([
@@ -195,7 +200,7 @@ function listGames(database, input) {
     .prepare(
       `SELECT g.id, g.platform, g.external_id, g.title, g.developer,
               g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
-              g.install_path, g.playtime_minutes, g.last_played_at, g.favorite,
+              g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite,
               GROUP_CONCAT(DISTINCT ar.access_type) AS access_types
        FROM games g
        LEFT JOIN access_records ar ON ar.game_id = g.id
@@ -258,7 +263,7 @@ function listFeaturedGames(database, featured) {
       `SELECT * FROM (
          SELECT g.id, g.platform, g.external_id, g.title, g.developer, g.description,
                 g.cover_url, g.portrait_url, g.is_dlc, g.installed, g.install_path,
-                g.playtime_minutes, g.favorite,
+                g.installed_by, g.playtime_minutes, g.favorite,
                 NULLIF(MAX(
                   COALESCE((SELECT MAX(lh.launched_at) FROM launch_history lh
                             WHERE lh.game_id = g.id), ''),

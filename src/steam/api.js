@@ -2,6 +2,7 @@ const API = 'https://api.steampowered.com';
 const ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/';
 const TIMEOUT_MS = 20_000;
 const STORE_BATCH = 50;
+const GAME = 0;
 const SOFTWARE = 6;
 
 // A chave vai no endereço, como a Steam exige; por isso ele nunca entra em mensagens.
@@ -63,6 +64,7 @@ function mapStoreItem(item) {
     coverUrl: assetUrl(item.assets, 'library_hero') ?? assetUrl(item.assets, 'header'),
     portraitUrl:
       assetUrl(item.assets, 'library_capsule_2x') ?? assetUrl(item.assets, 'library_capsule'),
+    isGame: item.type === GAME,
     isSoftware: item.type === SOFTWARE,
   };
 }

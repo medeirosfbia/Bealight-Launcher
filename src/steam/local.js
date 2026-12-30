@@ -105,7 +105,10 @@ async function readInstalledGames(home, platform) {
     );
     for (const app of manifests.map((manifest) => manifest?.AppState)) {
       if (app?.appid && app.installdir && Number(app.StateFlags) & FULLY_INSTALLED) {
-        installed.set(app.appid, path.join(library, 'common', app.installdir));
+        installed.set(app.appid, {
+          installPath: path.join(library, 'common', app.installdir),
+          owner: app.LastOwner ?? null,
+        });
       }
     }
   }

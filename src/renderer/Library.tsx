@@ -1,9 +1,9 @@
 import { useLayoutEffect, useState } from 'react';
 import { Cover } from './Cover';
+import type { OpenMenu } from './GameMenu';
 import { Icon } from './icons';
 import {
   getStoreName,
-  isSteam,
   storeNames,
   type Collection,
   type Featured,
@@ -62,6 +62,7 @@ interface Props {
   onOpen: (game: Game) => void;
   onFavorite: (game: Game) => void;
   onOpenAccounts: () => void;
+  onMenu: OpenMenu;
 }
 
 export function Library(props: Props) {
@@ -98,9 +99,7 @@ export function Library(props: Props) {
   };
   const countStore = (id: StoreFilter) =>
     id === 'any' ? status?.total : status?.stores.find((store) => store.id === id)?.total;
-  const canLaunch = (game: Game) =>
-    actions.action === null &&
-    (isSteam(game) || (account.connected === true && actions.getRunState(game.id) === null));
+  const canLaunch = (game: Game) => actions.canLaunch(game, account.connected);
   const accounts = [account, steam];
   const connectedAccounts = accounts.filter((item) => item.connected === true);
   const syncing = accounts.some((item) => item.operation === 'sync');
@@ -170,7 +169,11 @@ export function Library(props: Props) {
       </div>
 
       {featured && !filter.search && (
-        <section className="featured" aria-label="Destaque">
+        <section
+          className="featured"
+          aria-label="Destaque"
+          onContextMenu={(event) => props.onMenu(featured, event)}
+        >
           <Cover
             key={featured.id}
             className="featured-art"
@@ -224,6 +227,7 @@ export function Library(props: Props) {
                   title={game.title}
                   aria-pressed={game.id === featured.id}
                   onClick={() => setFeaturedId(game.id)}
+                  onContextMenu={(event) => props.onMenu(game, event)}
                 >
                   <Cover
                     url={game.portrait_url ?? game.cover_url}
@@ -289,7 +293,7 @@ export function Library(props: Props) {
               const running = actions.getRunState(game.id) !== null;
               const installed = game.installed === 1;
               return (
-                <li key={game.id}>
+                <li key={game.id} onContextMenu={(event) => props.onMenu(game, event)}>
                   <button type="button" className="game-card" onClick={() => props.onOpen(game)}>
                     <span className="game-cover">
                       <Cover

@@ -57,6 +57,22 @@ afterEach(() => {
 });
 
 describe('Epic uninstall', () => {
+  it('never touches games installed by another program', async () => {
+    database.prepare("UPDATE games SET installed_by = 'heroic' WHERE id IN (1, 3)").run();
+    const session = createSession();
+    await expect(
+      uninstallEpicGame(
+        database,
+        session,
+        home,
+        { ...getGame(), installed_by: 'heroic' },
+        { removePrefix: true },
+      ),
+    ).rejects.toThrow('outro programa');
+    expect(session.runGameCommand).not.toHaveBeenCalled();
+    expect(existsSync(path.join(prefix, 'system.reg'))).toBe(true);
+  });
+
   it('keeps the prefix and settings unless asked, and updates removed DLC', async () => {
     usePrefix(1, prefix);
     const session = createSession(['other']);

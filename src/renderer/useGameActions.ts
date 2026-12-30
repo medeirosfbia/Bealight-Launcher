@@ -102,6 +102,10 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     setNotice(null);
     try {
       await window.biblioteca?.launchEpicGame(game.id);
+      if (game.installed_by === 'heroic') {
+        notify('success', describeFor(game, 'Abrindo pelo Heroic…'));
+        onLibraryChange();
+      }
     } catch (reason) {
       console.error('Não foi possível iniciar o jogo.', reason);
       notify('error', describeFor(game, getErrorMessage(reason, 'Não foi possível iniciar o jogo.')));
@@ -198,6 +202,13 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     return state === 'starting' || state === 'running' ? state : null;
   };
 
+  // O Heroic usa a própria sessão da Epic, então dispensa a conta conectada aqui.
+  const canLaunch = (game: Game, connected: boolean | null) =>
+    action === null &&
+    (isSteam(game) ||
+      game.installed_by === 'heroic' ||
+      (connected === true && getRunState(game.id) === null));
+
   return {
     action,
     target,
@@ -205,6 +216,7 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     runs,
     notice,
     getRunState,
+    canLaunch,
     launch,
     openSteam,
     install,

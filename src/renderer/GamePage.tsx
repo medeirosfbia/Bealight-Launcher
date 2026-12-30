@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Cover } from './Cover';
 import { EpicGameDetails } from './EpicGameDetails';
+import type { GameDialog } from './GameDialogs';
 import { Icon } from './icons';
-import { InstallDialog } from './InstallDialog';
 import { SteamGameDetails } from './SteamGameDetails';
 import { getStoreName, isSteam, type Game } from './types';
-import { UninstallDialog } from './UninstallDialog';
 import type { GameActions } from './useGameActions';
 
 interface Props {
@@ -15,10 +14,11 @@ interface Props {
   onBack: () => void;
   onFavorite: (game: Game) => void;
   onOpenAccounts: () => void;
+  onDialog: (dialog: GameDialog) => void;
 }
 
-export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenAccounts }: Props) {
-  const [dialog, setDialog] = useState<'install' | 'settings' | 'uninstall' | null>(null);
+export function GamePage(props: Props) {
+  const { game, connected, actions, onBack, onFavorite, onOpenAccounts, onDialog } = props;
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
@@ -26,6 +26,7 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
   const { action, target, progress } = actions;
   const isEpic = game.platform.toLowerCase() === 'epic';
   const installed = game.installed === 1;
+  const byHeroic = game.installed_by === 'heroic';
   // Operação em andamento neste jogo; em outro jogo, só bloqueia os botões.
   const viewedAction = target?.id === game.id ? action : null;
   const runState = actions.getRunState(game.id);
@@ -49,8 +50,12 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
       <button
         type="button"
         className="primary-button main-action"
-        disabled={connected !== true || action !== null || runState !== null}
-        onClick={() => (installed ? void actions.launch(game) : setDialog('install'))}
+        disabled={
+          installed ? !actions.canLaunch(game, connected) : connected !== true || action !== null
+        }
+        onClick={() =>
+          installed ? void actions.launch(game) : onDialog({ kind: 'install', game })
+        }
       >
         {installed && runState === null && <Icon name="play" />}
         {!installed
@@ -102,7 +107,7 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
               {[getStoreName(game.platform), game.developer].filter(Boolean).join(', ')}
             </p>
             <h2>{game.title}</h2>
-            {installed && <p className="installed-mark">Instalado</p>}
+            {installed && <p className="installed-mark">{byHeroic ? 'Instalado pelo Heroic' : 'Instalado'}</p>}
           </div>
         </div>
       </div>
@@ -124,13 +129,14 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
                 Encerrar jogo
               </button>
             ) : (
-              installed && (
+              installed &&
+              !byHeroic && (
                 <>
                   <button
                     type="button"
                     className="secondary-button"
                     disabled={action !== null}
-                    onClick={() => setDialog('settings')}
+                    onClick={() => onDialog({ kind: 'settings', game })}
                   >
                     Opções do Wine
                   </button>
@@ -138,7 +144,7 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
                     type="button"
                     className="secondary-button"
                     disabled={action !== null}
-                    onClick={() => setDialog('uninstall')}
+                    onClick={() => onDialog({ kind: 'uninstall', game })}
                   >
                     {viewedAction === 'uninstall' ? 'Desinstalando…' : 'Desinstalar'}
                   </button>
@@ -184,7 +190,12 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
             Aguarde: há uma operação em andamento em {target?.title}.
           </p>
         )}
-        {isEpic && connected === false && (
+        {byHeroic && (
+          <p className="notice">
+            Jogar usa as configurações e os saves do Heroic. Para desinstalar, use o Heroic.
+          </p>
+        )}
+        {isEpic && !byHeroic && connected === false && (
           <p className="notice warning">
             Conecte sua conta Epic para instalar ou abrir jogos.{' '}
             <button type="button" className="link-button" onClick={onOpenAccounts}>
@@ -210,28 +221,6 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
           </p>
         )}
       </div>
-
-      {dialog === 'uninstall' && (
-        <UninstallDialog
-          game={game}
-          onClose={() => setDialog(null)}
-          onUninstall={(choice) => {
-            setDialog(null);
-            void actions.uninstall(game, choice);
-          }}
-        />
-      )}
-      {(dialog === 'install' || dialog === 'settings') && (
-        <InstallDialog
-          mode={dialog}
-          game={game}
-          onClose={() => setDialog(null)}
-          onInstall={(choice) => {
-            setDialog(null);
-            void actions.install(game, choice);
-          }}
-        />
-      )}
     </section>
   );
 }

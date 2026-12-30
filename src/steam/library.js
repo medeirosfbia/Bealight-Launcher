@@ -1,5 +1,5 @@
 const { getOwnedGames, getStoreItems } = require('./api');
-const { readInstalledGames } = require('./local');
+const { findLocalAccount, readInstalledGames } = require('./local');
 
 function toIsoDate(seconds) {
   return Number.isSafeInteger(seconds) && seconds > 0
@@ -22,7 +22,7 @@ function mapSteamLibrary(ownedGames, storeItems, installed) {
       coverUrl: store?.coverUrl ?? null,
       portraitUrl: store?.portraitUrl ?? null,
       installed: installed.has(externalId) ? 1 : 0,
-      installPath: installed.get(externalId) ?? null,
+      installPath: installed.get(externalId)?.installPath ?? null,
       playtime: Number.isSafeInteger(game.playtime_forever) ? game.playtime_forever : null,
       lastPlayedAt: toIsoDate(game.rtime_last_played),
       accessType: game.free ? 'free_to_play' : 'owned',
@@ -30,7 +30,7 @@ function mapSteamLibrary(ownedGames, storeItems, installed) {
   });
 }
 
-function upsertSteamGames(database, games) {
+function upsertSteamGames(database, games, source = 'steam-api') {
   const now = new Date().toISOString();
   const findGame = database.prepare(
     `SELECT id FROM games WHERE platform = 'steam' AND external_id = ?`,
@@ -58,10 +58,14 @@ function upsertSteamGames(database, games) {
   );
   const upsertAccess = database.prepare(
     `INSERT INTO access_records (game_id, access_type, confidence, source, verified_at)
-     VALUES (?, ?, 'confirmed', 'steam-api', ?)
+     VALUES (?, ?, 'confirmed', ?, ?)
      ON CONFLICT (game_id, source) DO UPDATE SET
        access_type = excluded.access_type,
        verified_at = excluded.verified_at`,
+  );
+  // A conta conectada é a fonte mais segura e substitui o que foi deduzido dos arquivos.
+  const removeLocalAccess = database.prepare(
+    `DELETE FROM access_records WHERE game_id = ? AND source = 'steam-local'`,
   );
   let added = 0;
   for (const { accessType, ...game } of games) {
@@ -69,7 +73,11 @@ function upsertSteamGames(database, games) {
       added += 1;
     }
     upsertGame.run({ ...game, now });
-    upsertAccess.run(findGame.get(game.externalId).id, accessType, now);
+    const { id } = findGame.get(game.externalId);
+    if (source === 'steam-api') {
+      removeLocalAccess.run(id);
+    }
+    upsertAccess.run(id, accessType, source, now);
   }
   return { added, updated: games.length - added };
 }
@@ -110,30 +118,60 @@ async function syncSteamLibrary(database, account, home, fetchImpl) {
   }
 }
 
+// Itens instalados que não são jogos, como o Proton. Guardados para não consultar a loja
+// de novo a cada vez que a janela volta a ficar ativa.
+const knownTools = new Set();
+
+// Jogos instalados que a conta conectada não trouxe, como os da família.
+async function findUnlistedGames(home, listed, installed, fetchImpl) {
+  const missing = [...installed.keys()].filter((id) => !listed.has(id) && !knownTools.has(id));
+  if (missing.length === 0) {
+    return [];
+  }
+  const [store, account] = await Promise.all([
+    getStoreItems(missing.map(Number), fetchImpl),
+    findLocalAccount(home),
+  ]);
+  const games = missing.filter((id) => store.items.get(Number(id))?.isGame);
+  if (!store.failed) {
+    missing.filter((id) => !games.includes(id)).forEach((id) => knownTools.add(id));
+  }
+  return games.map((id) => ({
+    ...mapSteamLibrary([{ appid: Number(id) }], store.items, installed)[0],
+    accessType:
+      account && installed.get(id).owner !== account.steamId ? 'family_shared' : 'owned',
+  }));
+}
+
 // Quem instala e remove é a Steam, fora do app. Relê os arquivos dela e diz se algo mudou.
-async function refreshSteamInstalls(database, home) {
+async function refreshSteamInstalls(database, home, fetchImpl) {
+  const installed = await readInstalledGames(home);
   const games = database
     .prepare(`SELECT id, external_id, installed, install_path FROM games WHERE platform = 'steam'`)
     .all();
-  if (games.length === 0) {
-    return false;
-  }
-  const installed = await readInstalledGames(home);
+  const pathOf = (game) => installed.get(game.external_id)?.installPath ?? null;
   const changed = games.filter(
     (game) =>
       (installed.has(game.external_id) ? 1 : 0) !== (game.installed ?? 0) ||
-      (installed.get(game.external_id) ?? null) !== game.install_path,
+      pathOf(game) !== game.install_path,
+  );
+  const unlisted = await findUnlistedGames(
+    home,
+    new Set(games.map((game) => game.external_id)),
+    installed,
+    fetchImpl,
   );
   const update = database.prepare(
     'UPDATE games SET installed = ?, install_path = ?, updated_at = ? WHERE id = ?',
   );
   const now = new Date().toISOString();
   database.transaction(() => {
-    for (const { id, external_id: appId } of changed) {
-      update.run(installed.has(appId) ? 1 : 0, installed.get(appId) ?? null, now, id);
+    for (const game of changed) {
+      update.run(installed.has(game.external_id) ? 1 : 0, pathOf(game), now, game.id);
     }
+    upsertSteamGames(database, unlisted, 'steam-local');
   })();
-  return changed.length > 0;
+  return changed.length > 0 || unlisted.length > 0;
 }
 
 // Só ações conhecidas e um número de jogo viram endereço para o cliente da Steam.
