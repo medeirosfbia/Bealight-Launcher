@@ -13,7 +13,8 @@ const {
   saveGameSettings,
   saveInstallDirectory,
 } = require('./epic/install-options');
-const { getGameComponents } = require('./epic/game-fixes');
+const { ensureFakeLauncher } = require('./epic/fake-launcher');
+const { getGameFixes } = require('./epic/game-fixes');
 const { GameMonitor } = require('./epic/game-monitor');
 const { launchEpicGame } = require('./epic/launch');
 const { getUninstallOptions, uninstallEpicGame } = require('./epic/uninstall');
@@ -300,13 +301,20 @@ function registerIpcHandlers(userDataPath) {
     if (!game.installed) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
     }
-    await launchEpicGame(epicSession, gameMonitor, game, async () => ({
-      ...(await getLaunchCommand(database, app.getPath('home'), game)),
-      components:
-        process.platform === 'linux'
-          ? await getGameComponents(userDataPath, game.external_id)
-          : [],
-    }));
+    await launchEpicGame(epicSession, gameMonitor, game, async () => {
+      const command = await getLaunchCommand(database, app.getPath('home'), game);
+      if (process.platform !== 'linux') {
+        return command;
+      }
+      const fixes = await getGameFixes(userDataPath, game.external_id);
+      return {
+        ...command,
+        fixes: {
+          ...fixes,
+          getFakeLauncher: fixes.fakeLauncher ? () => ensureFakeLauncher(userDataPath) : null,
+        },
+      };
+    });
     const launch = database
       .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
       .run(game.id, new Date().toISOString());

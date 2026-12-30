@@ -1,5 +1,6 @@
 const { lstat, rm, rmdir } = require('node:fs/promises');
 const path = require('node:path');
+const { SETUP_LOG } = require('./game-fixes');
 const { getDefaultPrefix, getInstallOptions, getSharedPrefix } = require('./install-options');
 const { findProcessesByEnv } = require('./processes');
 
@@ -12,6 +13,7 @@ const PREFIX_ENTRIES = [
   'dosdevices',
   'drive_c',
   'gstreamer-1.0',
+  SETUP_LOG,
   'pfx',
   'pfx.lock',
   'shadercache',

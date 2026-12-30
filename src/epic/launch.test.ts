@@ -230,7 +230,7 @@ process.exitCode = 1;`,
     const launched = launchEpicGame(createSession(legendary), context.monitor, game, async () => ({
       args: ['launch'],
       env: { WINEPREFIX: directory, ...(protonPath ? { PROTONPATH: protonPath } : {}) },
-      components: ['vcrun2022', 'd3dcompiler_47'],
+      fixes: { components: ['vcrun2022', 'd3dcompiler_47'] },
     }));
     return { ...context, launched };
   }
@@ -272,6 +272,46 @@ if (args[0] === 'winetricks') {
     await launched;
     expect(changes.at(-1)?.state).toBe('ended');
     expect(monitor.isRunning(1)).toBe(false);
+  });
+
+  it('runs bundled installers once and opens the game through the fake launcher', async () => {
+    const calls = path.join(directory, 'calls');
+    mkdirSync(path.join(directory, 'bin'));
+    writeScript(
+      'bin/umu-run',
+      `fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify([process.env.STEAM_COMPAT_INSTALL_PATH, ...process.argv.slice(2)]) + '\\n');
+console.log('AUTH_PASSWORD=secret'); console.error('Proton: ok');`,
+    );
+    vi.stubEnv('PATH', `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}`);
+    writeFileSync(path.join(directory, 'Setup.exe'), '');
+    const legendary = writeScript(
+      'legendary',
+      `console.log(JSON.stringify({
+  launch_command: ['umu-run'], game_directory: '/x', game_executable: 'game.exe',
+  working_directory: ${JSON.stringify(directory)}, game_parameters: [], user_parameters: [],
+  egl_parameters: ['-epicusername=Foo Bar', '-epicapp=1'], environment: {},
+}));`,
+    );
+    const { monitor, changes } = createMonitor();
+    for (let round = 0; round < 2; round += 1) {
+      changes.length = 0;
+      await launchEpicGame(createSession(legendary), monitor, { ...game, install_path: directory }, async () => ({
+        args: ['launch'],
+        env: { WINEPREFIX: directory },
+        fixes: { setupPrograms: ['Setup.exe'], getFakeLauncher: async () => '/fake.exe' },
+      }));
+      await vi.waitFor(() => expect(changes.at(-1)?.state).toBe('failed'), 4000);
+      // A saída do iniciador traz o código de login e não pode ir para o log.
+      const log = readFileSync(monitor.getLogPath(1), 'utf8');
+      expect(log.trimEnd().split('\n').at(-1)).toBe('Proton: ok');
+      expect(log.match(/secret/g)?.length ?? 0).toBe(round === 0 ? 1 : 0);
+    }
+    const launched = ['/x', '/fake.exe', '/x/game.exe', '"-epicusername=Foo Bar"', '-epicapp=1'];
+    expect(readFileSync(calls, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).toEqual([
+      [directory, path.join(directory, 'Setup.exe')],
+      launched,
+      launched,
+    ]);
   });
 
   it('decodes the text Wine writes to the log', () => {

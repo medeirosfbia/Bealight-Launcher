@@ -84,7 +84,12 @@ histórico; também oferece atualização manual.
   `d3dcompiler_47`. Antes de abrir o jogo, o app consulta a
   [lista de correções do projeto Heroic](https://github.com/Heroic-Games-Launcher/known-fixes)
   (baixada inteira e guardada por um dia) e instala no prefixo o que faltar com o
-  winetricks do Proton GE ou UMU. Só os nomes de componentes da lista são usados.
+  winetricks do Proton GE ou UMU. Seguindo a mesma lista, ele também roda uma vez
+  por prefixo os instaladores que vêm com o jogo (Fall Guys) e abre alguns jogos
+  (GTA V, Red Dead Redemption 2) por um
+  [EpicGamesLauncher.exe simulado](https://github.com/BananaWorks07/heroic-epic-integration),
+  baixado em versão fixa com SHA-256 conferido. O resto da lista é ignorado, e
+  essas correções só valem no Linux.
 - O app acompanha cada jogo aberto por um log próprio, em `epic/logs`. Se o jogo
   mostrar uma caixa de erro nos primeiros 90 segundos, ele é encerrado e a
   mensagem aparece no app. As janelas de preparo e de depuração do Proton e o
@@ -121,6 +126,9 @@ distribuição, é preciso concluir estes itens:
   O app baixa o binário do repositório oficial e o executa como processo
   independente. O OneShelf não inclui o binário no instalador nem copia ou
   modifica o código do Legendary.
+- O `EpicGamesLauncher.exe` simulado é um programa separado, de BananaWorks07, sob
+  [licença MIT](https://github.com/BananaWorks07/heroic-epic-integration/blob/main/LICENSE).
+  Ele é baixado só quando um jogo precisa e não vem no instalador.
 - O OneShelf não é afiliado à Epic Games nem endossado por ela.
 - O Legendary não é um cliente oficial da Epic. O uso pode estar sujeito a
   restrições nos termos da Epic, com possível risco para a conta do usuário.

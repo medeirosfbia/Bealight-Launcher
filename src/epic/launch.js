@@ -1,7 +1,8 @@
 const { spawn } = require('node:child_process');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { installComponents } = require('./game-fixes');
+const { quoteArgument } = require('./fake-launcher');
+const { installComponents, runSetupPrograms } = require('./game-fixes');
 
 const OWNERSHIP_ARGUMENT = '-epicovt=';
 
@@ -58,7 +59,8 @@ async function readLaunch([serialized], profilePath) {
   return { params, ownershipToken: { name: path.basename(tokenPath), content } };
 }
 
-async function startGame({ params, ownershipToken }, env, runtimeDirectory, monitor, run) {
+async function startGame(launch, env, runtimeDirectory, monitor, run, fakeLauncher) {
+  const { params, ownershipToken } = launch;
   let eglParameters = params.egl_parameters;
   let tokenDirectory = null;
   const gameEnv = monitor.getEnvironment(run, {
@@ -91,18 +93,28 @@ async function startGame({ params, ownershipToken }, env, runtimeDirectory, moni
         .join(':');
     }
 
-    const [command, ...args] = [
-      ...params.launch_command,
-      path.join(params.game_directory, params.game_executable),
+    const gameArguments = [
       ...params.game_parameters,
       ...params.user_parameters,
       ...eglParameters,
     ];
+    const [command, ...args] = [
+      ...params.launch_command,
+      ...(fakeLauncher ? [fakeLauncher] : []),
+      path.join(params.game_directory, params.game_executable),
+      ...(fakeLauncher ? gameArguments.map(quoteArgument) : gameArguments),
+    ];
+    if (fakeLauncher) {
+      // Sem isto, o umu liberaria ao contêiner a pasta do iniciador, e não a do jogo.
+      gameEnv.STEAM_COMPAT_INSTALL_PATH = params.game_directory;
+    }
     const logDescriptor = await monitor.openLog(run);
     const child = spawn(command, args, {
       cwd: params.working_directory,
       env: gameEnv,
-      stdio: ['ignore', logDescriptor, logDescriptor],
+      // O iniciador simulado imprime os argumentos do jogo, que incluem o código de
+      // login da Epic; a saída dele não pode ir para o log.
+      stdio: ['ignore', fakeLauncher ? 'ignore' : logDescriptor, logDescriptor],
       detached: true,
     });
     child.once('exit', () => {
@@ -123,11 +135,32 @@ async function startGame({ params, ownershipToken }, env, runtimeDirectory, moni
   }
 }
 
+async function prepareGame(monitor, run, env, installPath, fixes) {
+  await installComponents(monitor, run, env, fixes.components ?? []);
+  if (run.stopping) {
+    return null;
+  }
+  await runSetupPrograms(monitor, run, env, installPath, fixes.setupPrograms ?? []);
+  if (run.stopping || !fixes.getFakeLauncher) {
+    return null;
+  }
+  try {
+    return await fixes.getFakeLauncher();
+  } catch (error) {
+    console.error('Não foi possível obter o iniciador simulado da Epic.', error);
+    monitor.warn(
+      run,
+      'Não foi possível baixar o EpicGamesLauncher.exe simulado, de que este jogo precisa. Verifique a conexão e tente novamente.',
+    );
+    return null;
+  }
+}
+
 async function launchEpicGame(session, monitor, game, getCommand) {
   const run = monitor.begin(game);
   try {
-    const { args, env, components = [] } = await getCommand();
-    await installComponents(monitor, run, env, components);
+    const { args, env, fixes = {} } = await getCommand();
+    const fakeLauncher = await prepareGame(monitor, run, env, game.install_path, fixes);
     if (run.stopping) {
       monitor.abandon(run);
       return;
@@ -140,7 +173,14 @@ async function launchEpicGame(session, monitor, game, getCommand) {
       monitor.abandon(run);
       return;
     }
-    await startGame(launch, env, await session.getRuntimeDirectory(), monitor, run);
+    await startGame(
+      launch,
+      env,
+      await session.getRuntimeDirectory(),
+      monitor,
+      run,
+      fakeLauncher,
+    );
   } catch (error) {
     monitor.abandon(run);
     throw error;
