@@ -523,7 +523,9 @@ class LegendarySession {
   async executeGameCommand(args, reportProgress, state, extraEnv) {
     let profilePath;
     try {
-      profilePath = await this.prepareProfile({ restoreCredentials: true });
+      // Desinstalar é uma operação local e funciona sem conta conectada.
+      const restoreCredentials = args[0] !== 'uninstall';
+      profilePath = await this.prepareProfile({ restoreCredentials });
       const binaryPath = await this.getBinaryPath();
       if (state.cancelled) {
         return { cancelled: true };
@@ -583,6 +585,10 @@ class LegendarySession {
         if (!succeeded || !(await this.isInstalled(profilePath, args[1]))) {
           throw new Error(describeInstallFailure(output));
         }
+      } else if (args[0] === 'uninstall') {
+        if (!succeeded || (await this.isInstalled(profilePath, args[1]))) {
+          throw new Error('Não foi possível desinstalar o jogo Epic.');
+        }
       } else if (!succeeded) {
         throw new Error('Não foi possível iniciar o jogo Epic.');
       }
@@ -593,14 +599,17 @@ class LegendarySession {
   }
 
   async isInstalled(profilePath, appName) {
+    return (await this.getInstalledAppNames(profilePath)).includes(appName);
+  }
+
+  async getInstalledAppNames(directory = this.cacheDirectory) {
     try {
-      const installed = JSON.parse(
-        await readFile(path.join(profilePath, 'installed.json'), 'utf8'),
+      return Object.keys(
+        JSON.parse(await readFile(path.join(directory, 'installed.json'), 'utf8')),
       );
-      return Object.hasOwn(installed, appName);
     } catch (error) {
       if (error.code === 'ENOENT') {
-        return false;
+        return [];
       }
       throw error;
     }

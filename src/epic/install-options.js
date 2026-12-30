@@ -135,13 +135,20 @@ function saveInstallDirectory(database, directory) {
     );
 }
 
-async function getInstallOptions(database, home, game) {
-  const prefixes = path.join(home, 'Games', 'Prefixes');
+function getDefaultPrefix(home, game) {
   const folder =
     game.title
       .replace(/[^\p{L}\p{N} ._-]/gu, '')
       .replace(/^[. ]+|[. ]+$/g, '')
       .slice(0, 100) || String(game.id);
+  return path.join(home, 'Games', 'Prefixes', folder);
+}
+
+function getSharedPrefix(home) {
+  return path.join(home, 'Games', 'Prefixes', 'Compartilhado');
+}
+
+async function getInstallOptions(database, home, game) {
   const saved = database
     .prepare('SELECT wine_prefix, proton_path FROM epic_game_settings WHERE game_id = ?')
     .get(game.id);
@@ -149,12 +156,12 @@ async function getInstallOptions(database, home, game) {
   const savedProtonExists =
     saved?.proton_path === '' ||
     protonVersions.some((version) => version.path === saved?.proton_path);
-  const defaultPrefix = path.join(prefixes, folder);
+  const defaultPrefix = getDefaultPrefix(home, game);
   return {
     installDirectory: getInstallDirectory(database, home),
     winePrefix: saved?.wine_prefix ?? defaultPrefix,
     defaultPrefix,
-    sharedPrefix: path.join(prefixes, 'Compartilhado'),
+    sharedPrefix: getSharedPrefix(home),
     protonPath: savedProtonExists ? saved.proton_path : chooseDefaultProton(protonVersions),
     protonVersions,
     umuAvailable: (await findUmu()) !== null,
@@ -202,10 +209,12 @@ async function getLaunchCommand(database, home, game, platform = process.platfor
 
 module.exports = {
   assertDirectoryPath,
+  getDefaultPrefix,
   getDiskSpace,
   getInstallDirectory,
   getInstallOptions,
   getLaunchCommand,
+  getSharedPrefix,
   saveGameSettings,
   saveInstallDirectory,
 };

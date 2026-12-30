@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('biblioteca', {
   getDiskSpace: (directory) => ipcRenderer.invoke('app:getDiskSpace', directory),
   chooseDirectory: (directory) => ipcRenderer.invoke('app:chooseDirectory', directory),
   installEpicGame: (gameId, choice) => ipcRenderer.invoke('epic:installGame', gameId, choice),
+  getEpicUninstallOptions: (gameId) => ipcRenderer.invoke('epic:getUninstallOptions', gameId),
+  uninstallEpicGame: (gameId, choice) => ipcRenderer.invoke('epic:uninstallGame', gameId, choice),
   launchEpicGame: (gameId) => ipcRenderer.invoke('epic:launchGame', gameId),
   cancelEpicGameOperation: () => ipcRenderer.invoke('epic:cancelGameOperation'),
   onEpicGameProgress: (listener) => {

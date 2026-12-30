@@ -13,6 +13,7 @@ const {
   saveGameSettings,
   saveInstallDirectory,
 } = require('./epic/install-options');
+const { getUninstallOptions, uninstallEpicGame } = require('./epic/uninstall');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
 const { syncEpicLibrary } = require('./epic/library');
@@ -268,6 +269,12 @@ function registerIpcHandlers(userDataPath) {
     }
     return result;
   });
+  ipcMain.handle('epic:getUninstallOptions', (_event, gameId) =>
+    getUninstallOptions(database, app.getPath('home'), getEpicGame(gameId)),
+  );
+  ipcMain.handle('epic:uninstallGame', (_event, gameId, choice) =>
+    uninstallEpicGame(database, epicSession, app.getPath('home'), getEpicGame(gameId), choice),
+  );
   ipcMain.handle('epic:launchGame', async (_event, gameId) => {
     const game = getEpicGame(gameId);
     if (!game.installed) {
@@ -290,7 +297,7 @@ function getEpicGame(id) {
   }
   const game = database
     .prepare(
-      `SELECT id, external_id, title, installed, is_dlc
+      `SELECT id, external_id, title, installed, install_path, is_dlc
        FROM games
        WHERE id = ? AND platform = 'epic'`,
     )

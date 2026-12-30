@@ -413,6 +413,26 @@ button {
   font-size: 14px;
 }
 
+.uninstall-option {
+  align-items: flex-start;
+  line-height: 1.5;
+}
+
+.uninstall-option input {
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+
+.uninstall-option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.uninstall-option small {
+  display: block;
+  color: #f3d79a;
+}
+
 .wine-options {
   display: grid;
   gap: 14px;
@@ -449,6 +469,15 @@ details .wine-options {
 
 .primary-button:not(:disabled):hover {
   background: #3b72df;
+}
+
+.primary-button.danger {
+  border-color: #d96a6a;
+  background: #a83232;
+}
+
+.primary-button.danger:not(:disabled):hover {
+  background: #c03d3d;
 }
 
 .primary-button:disabled {

@@ -13,6 +13,11 @@ import {
   type InstallOptions,
   type WineSettings,
 } from './InstallDialog';
+import {
+  UninstallDialog,
+  type UninstallChoice,
+  type UninstallOptions,
+} from './UninstallDialog';
 import './index.css';
 
 interface LibraryStatus {
@@ -127,6 +132,9 @@ declare global {
         cancelled: boolean;
         warning?: string;
       }>;
+      getEpicUninstallOptions: (gameId: number) => Promise<UninstallOptions>;
+      uninstallEpicGame: (gameId: number, choice: UninstallChoice) =>
+        Promise<{ cancelled: boolean; warnings: string[] }>;
       launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
       cancelEpicGameOperation: () => Promise<void>;
       onEpicGameProgress: (
@@ -157,11 +165,11 @@ function App() {
   const [epicError, setEpicError] = useState<string | null>(null);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [previousSection, setPreviousSection] = useState<LibrarySection>('all');
-  const [gameAction, setGameAction] = useState<'install' | 'launch' | null>(null);
+  const [gameAction, setGameAction] = useState<'install' | 'launch' | 'uninstall' | null>(null);
   const [gameProgress, setGameProgress] = useState<number | null>(null);
   const [gameActionError, setGameActionError] = useState<string | null>(null);
   const [gameActionMessage, setGameActionMessage] = useState<string | null>(null);
-  const [gameDialog, setGameDialog] = useState<'install' | 'settings' | null>(null);
+  const [gameDialog, setGameDialog] = useState<'install' | 'settings' | 'uninstall' | null>(null);
   const loginMonitor = useRef(0);
   const initialEpicSync = useRef(false);
 
@@ -411,6 +419,34 @@ function App() {
     }
   };
 
+  const uninstallGame = async (choice: UninstallChoice) => {
+    if (!window.biblioteca || !selectedGame) {
+      return;
+    }
+    const { id } = selectedGame;
+    setGameAction('uninstall');
+    setGameActionError(null);
+    setGameActionMessage(null);
+    try {
+      const result = await window.biblioteca.uninstallEpicGame(id, choice);
+      if (result.cancelled) {
+        setGameActionMessage('Desinstalação cancelada.');
+        return;
+      }
+      setSelectedGame((game) =>
+        game?.id === id ? { ...game, installed: 0, install_path: null } : game,
+      );
+      setGameActionMessage(['Jogo desinstalado.', ...result.warnings].join(' '));
+      setLibraryRefresh((current) => current + 1);
+      setStatus(await window.biblioteca.getStatus());
+    } catch (error) {
+      console.error('Não foi possível desinstalar o jogo.', error);
+      setGameActionError(getErrorMessage(error, 'Não foi possível desinstalar o jogo.'));
+    } finally {
+      setGameAction(null);
+    }
+  };
+
   return (
     <main className="shell">
       <aside className="sidebar">
@@ -646,6 +682,15 @@ function App() {
                             Opções do Wine
                           </button>
                         )}
+                        {selectedGame.installed === 1 && (
+                          <button
+                            className="secondary-button"
+                            disabled={gameAction !== null}
+                            onClick={() => setGameDialog('uninstall')}
+                          >
+                            {gameAction === 'uninstall' ? 'Desinstalando…' : 'Desinstalar'}
+                          </button>
+                        )}
                         {gameAction === 'install' && (
                           <button
                             className="secondary-button"
@@ -674,7 +719,17 @@ function App() {
                 {gameActionMessage && <p className="game-action-message" role="status">{gameActionMessage}</p>}
               </div>
             </div>
-            {gameDialog && (
+            {gameDialog === 'uninstall' && (
+              <UninstallDialog
+                game={selectedGame}
+                onClose={() => setGameDialog(null)}
+                onUninstall={(choice) => {
+                  setGameDialog(null);
+                  void uninstallGame(choice);
+                }}
+              />
+            )}
+            {(gameDialog === 'install' || gameDialog === 'settings') && (
               <InstallDialog
                 mode={gameDialog}
                 game={selectedGame}
