@@ -82,7 +82,8 @@ function getHistoryCategories(copies, now) {
     .sort()
     .at(-1);
   if (minutes === 0 && !lastPlayedAt) {
-    return ['never-played'];
+    // Quem anotou onde parou já jogou, mesmo que a loja não informe.
+    return copies.some((copy) => copy.note) ? [] : ['never-played'];
   }
   if (minutes >= MOST_PLAYED_MINUTES) {
     return ['most-played'];

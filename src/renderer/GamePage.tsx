@@ -4,6 +4,7 @@ import { EpicGameDetails } from './EpicGameDetails';
 import type { GameDialog } from './GameDialogs';
 import { formatSize, getSizeFacts } from './format';
 import { Icon } from './icons';
+import { GameNote } from './GameNote';
 import { SteamGameDetails } from './SteamGameDetails';
 import { getStoreName, isSteam, type Game, type GameCopy, type GameSize, type LabelFilter, type Labels } from './types';
 import type { GameActions } from './useGameActions';
@@ -20,6 +21,7 @@ interface Props {
   onFavorite: (game: Game) => void;
   labels: Labels | null;
   onSkipSuggestion: (game: Game) => void;
+  onNote: (game: Game, note: string) => Promise<boolean>;
   onCollections: (game: Game) => void;
   onLabel: (label: Partial<LabelFilter>) => void;
   onOpenAccounts: () => void;
@@ -300,6 +302,15 @@ export function GamePage(props: Props) {
               Ir para Contas
             </button>
           </p>
+        )}
+
+        {!game.is_dlc && (
+          // As cópias dividem a nota, então trocar de cópia não fecha o texto.
+          <GameNote
+            key={`note-${Math.min(...game.copies.map(({ id }) => id))}`}
+            game={game}
+            onSave={props.onNote}
+          />
         )}
 
         {isEpic && !game.is_dlc && window.biblioteca ? (

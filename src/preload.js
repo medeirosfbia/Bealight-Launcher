@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('biblioteca', {
     ipcRenderer.invoke('collections:setGame', id, gameId, included),
   setSkipSuggestion: (gameId, skip) =>
     ipcRenderer.invoke('library:setSkipSuggestion', gameId, skip),
+  setNote: (gameId, note) => ipcRenderer.invoke('library:setNote', gameId, note),
   getStorage: () => ipcRenderer.invoke('storage:get'),
   openGameFolder: (gameId) => ipcRenderer.invoke('storage:openFolder', gameId),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),

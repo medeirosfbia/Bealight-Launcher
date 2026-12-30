@@ -92,6 +92,13 @@ Heroic. A Epic não o informa, então um jogo aberto só pelo
 programa dela aparece como "sem registro". "Não sugerir mais" tira um jogo dali, e a página ou o
 menu dele desfaz.
 
+## Onde parei
+
+Na página do jogo dá para anotar onde a pessoa parou. A nota vale para todas as cópias do jogo,
+fica só no banco local e aparece em "O que jogar", onde o jogo passa a ter mais chance de ser
+sugerido. Quem tem nota conta como já jogado, mesmo sem registro da loja. Sair da página com o
+texto aberto também guarda; só "Cancelar" descarta.
+
 ## Categorias e coleções
 
 As categorias são automáticas e aparecem em "Coleções", na biblioteca, na página do jogo e em

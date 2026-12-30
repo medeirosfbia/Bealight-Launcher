@@ -84,3 +84,23 @@ it('só afirma que o jogo nunca foi aberto quando a loja informa', () => {
     describePlay(createGame('Velho', { last_launched_at: '2025-11-29T10:00:00Z' }), now),
   ).toBe('Aberto há 1 ano');
 });
+
+it('conta quem tem nota como já jogado e deixa retomar mesmo um jogo recente', () => {
+  const noted = createGame('Epic', { platform: 'epic', playtime_minutes: null, note: 'fase 2' });
+  const recent = createGame('Recente', {
+    playtime_minutes: 90,
+    last_played_at: '2026-12-29T12:00:00Z',
+    note: 'fase 4',
+  });
+  const drawNoted = (situation: 'new' | 'resume') =>
+    drawSuggestions(
+      [noted, recent],
+      { ...NO_LABEL, situation, installedOnly: true },
+      () => 0.5,
+      now,
+    ).map((game) => game.title);
+
+  expect(drawNoted('new')).toEqual([]);
+  expect(drawNoted('resume')).toEqual(['Epic', 'Recente']);
+  expect(describePlay(noted, now)).toBe('Você anotou onde parou');
+});

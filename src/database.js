@@ -151,6 +151,14 @@ const migrations = [
       )`,
     ],
   },
+  {
+    // Onde a pessoa parou no jogo, nas palavras dela.
+    version: 8,
+    statements: [
+      'ALTER TABLE games ADD COLUMN note TEXT',
+      'ALTER TABLE games ADD COLUMN noted_at TEXT',
+    ],
+  },
 ];
 
 const gameSections = new Set([
@@ -174,7 +182,7 @@ const installationFilters = new Set(['any', 'installed', 'not-installed']);
 const GAME_COLUMNS = `g.id, g.platform, g.external_id, g.title, g.developer,
   g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
   g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite,
-  g.skip_suggestion,
+  g.skip_suggestion, g.note, g.noted_at,
   (SELECT MAX(lh.launched_at) FROM launch_history lh
    WHERE lh.game_id = g.id AND lh.success = 1) AS last_launched_at`;
 
@@ -206,7 +214,13 @@ function getGameGroups(database) {
 
 // Estas marcas são do jogo, então valem para todas as cópias.
 function withCopies(game, copies) {
+  // Se as cópias tiverem notas diferentes, vale a mais recente.
+  const [noted] = copies
+    .filter((copy) => copy.note)
+    .sort((first, second) => second.noted_at.localeCompare(first.noted_at));
   const marks = {
+    note: noted?.note ?? null,
+    noted_at: noted?.noted_at ?? null,
     favorite: copies.some((copy) => copy.favorite === 1) ? 1 : 0,
     skip_suggestion: copies.some((copy) => copy.skip_suggestion === 1) ? 1 : 0,
   };
@@ -383,19 +397,26 @@ function listFeaturedGames(database, featured, groups) {
   return addLabels(database, [...highlights.values()].slice(0, 6));
 }
 
-function setMark(database, column, gameId, marked) {
-  if (!Number.isSafeInteger(gameId) || typeof marked !== 'boolean') {
+function updateCopies(database, gameId, assignments, values) {
+  if (!Number.isSafeInteger(gameId)) {
     throw new TypeError('Jogo inválido.');
   }
   const copies = getGameGroups(database).find((group) =>
     group.some((copy) => copy.id === gameId),
   ) ?? [{ id: gameId }];
-  const update = database.prepare(`UPDATE games SET ${column} = ? WHERE id = ?`);
+  const update = database.prepare(`UPDATE games SET ${assignments} WHERE id = ?`);
   database.transaction(() => {
     for (const { id } of copies) {
-      update.run(marked ? 1 : 0, id);
+      update.run(...values, id);
     }
   })();
+}
+
+function setMark(database, column, gameId, marked) {
+  if (typeof marked !== 'boolean') {
+    throw new TypeError('Jogo inválido.');
+  }
+  updateCopies(database, gameId, `${column} = ?`, [marked ? 1 : 0]);
 }
 
 function setFavorite(database, gameId, favorite) {
@@ -404,6 +425,17 @@ function setFavorite(database, gameId, favorite) {
 
 function setSkipSuggestion(database, gameId, skip) {
   setMark(database, 'skip_suggestion', gameId, skip);
+}
+
+// Um texto vazio apaga a nota. Devolve o que ficou guardado.
+function setNote(database, gameId, text) {
+  if (typeof text !== 'string' || text.length > 2000) {
+    throw new TypeError('Nota inválida.');
+  }
+  const note = text.trim() || null;
+  const noted_at = note && new Date().toISOString();
+  updateCopies(database, gameId, 'note = ?, noted_at = ?', [note, noted_at]);
+  return { note, noted_at };
 }
 
 function migrateDatabase(database) {
@@ -453,5 +485,6 @@ module.exports = {
   migrateDatabase,
   openDatabase,
   setFavorite,
+  setNote,
   setSkipSuggestion,
 };

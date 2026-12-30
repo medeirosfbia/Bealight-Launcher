@@ -132,7 +132,13 @@ export function SuggestionsPage(props: Props) {
           <div className="featured-info" aria-live="polite">
             <p>{describePlay(main)}</p>
             <h2>{main.title}</h2>
-            {hasDescription && <p className="suggestion-description">{main.description}</p>}
+            {main.note && (
+              <p className="suggestion-note">
+                <strong>Onde parei</strong>
+                <span>{main.note}</span>
+              </p>
+            )}
+            {!main.note && hasDescription && <p className="suggestion-description">{main.description}</p>}
             <p className="suggestion-facts">
               {[describeStores(main), describeSpace(main)].filter(Boolean).join('. ')}
             </p>

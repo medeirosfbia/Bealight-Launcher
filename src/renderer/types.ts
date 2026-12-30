@@ -117,6 +117,9 @@ export interface Game {
   favorite: number;
   // Fora de "O que jogar".
   skip_suggestion: number;
+  // Onde a pessoa parou, e quando ela anotou.
+  note: string | null;
+  noted_at: string | null;
   // Última vez que o jogo foi aberto por este app.
   last_launched_at: string | null;
   access_types: string | null;
@@ -214,6 +217,7 @@ declare global {
       deleteCollection: (id: number) => Promise<void>;
       setInCollection: (id: number, gameId: number, included: boolean) => Promise<void>;
       setSkipSuggestion: (gameId: number, skip: boolean) => Promise<void>;
+      setNote: (gameId: number, note: string) => Promise<Pick<Game, 'note' | 'noted_at'>>;
       getStorage: () => Promise<StorageInfo>;
       openGameFolder: (gameId: number) => Promise<void>;
       getVersion: () => Promise<string>;

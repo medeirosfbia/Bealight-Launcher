@@ -17,6 +17,7 @@ const {
   listGames,
   openDatabase,
   setFavorite,
+  setNote,
   setSkipSuggestion,
 } = require('./database');
 const { updateCatalog } = require('./catalog');
@@ -224,6 +225,7 @@ function registerIpcHandlers(userDataPath) {
   ipcMain.handle('library:setSkipSuggestion', (_event, gameId, skip) =>
     setSkipSuggestion(database, gameId, skip),
   );
+  ipcMain.handle('library:setNote', (_event, gameId, note) => setNote(database, gameId, note));
   ipcMain.handle('collections:list', () => ({
     ...listLabels(database),
     updating: updatingCatalog,

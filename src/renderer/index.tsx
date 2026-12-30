@@ -233,6 +233,19 @@ function App() {
     }
   };
 
+  const saveNote = async (game: Game, text: string) => {
+    try {
+      const saved = await window.biblioteca!.setNote(game.id, text);
+      game.copies.forEach(({ id }) => changeGame(id, saved));
+      reloadLibrary();
+      return true;
+    } catch (error) {
+      console.error('Não foi possível guardar a nota.', error);
+      notify('error', 'Não foi possível guardar a nota.');
+      return false;
+    }
+  };
+
   const disk = storage.info?.disks[0] ?? null;
   const sizes = storage.info?.sizes ?? {};
 
@@ -289,6 +302,7 @@ function App() {
             onFavorite={toggleFavorite}
             labels={labels}
             onSkipSuggestion={toggleSkipSuggestion}
+            onNote={saveNote}
             onCollections={(game) => setCollectionDialog({ kind: 'game', game })}
             onLabel={openLabel}
             onOpenAccounts={() => navigate({ name: 'accounts' })}

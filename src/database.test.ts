@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database.js');
+const { getLibraryStatus, listGames, openDatabase, setFavorite, setNote } = require('./database.js');
 const temporaryDirectories: string[] = [];
 
 function createDatabase() {
@@ -159,6 +159,30 @@ describe('library game filters', () => {
         collections: { favorites: 1 },
       });
       expect(getLibraryStatus(database).stores[0]).toMatchObject({ id: 'epic', total: 2 });
+    } finally {
+      database.close();
+    }
+  });
+
+  it('shares the note between copies and keeps the most recent one', () => {
+    const database = openDatabase(':memory:');
+    try {
+      const insert = database.prepare(
+        `INSERT INTO games (platform, external_id, title, note, noted_at, created_at, updated_at)
+         VALUES (?, ?, 'Twice', ?, ?, '', '')`,
+      );
+      insert.run('epic', 'a', 'antiga', '2026-01-01T00:00:00.000Z');
+      insert.run('steam', '1', 'recente', '2026-02-01T00:00:00.000Z');
+      const read = () => listGames(database, {})[0];
+      expect(read().note).toBe('recente');
+      expect(read().categories).not.toContain('never-played');
+
+      setNote(database, read().id, '  capítulo 3\n');
+      expect(read().copies.map((copy: any) => copy.note)).toEqual(['capítulo 3', 'capítulo 3']);
+      expect(setNote(database, read().id, ' ')).toEqual({ note: null, noted_at: null });
+      expect(read()).toMatchObject({ note: null, noted_at: null });
+      expect(read().categories).toContain('never-played');
+      expect(() => setNote(database, read().id, 'a'.repeat(2001))).toThrow('Nota inválida');
     } finally {
       database.close();
     }

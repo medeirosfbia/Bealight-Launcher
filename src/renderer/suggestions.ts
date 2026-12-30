@@ -22,7 +22,7 @@ export function getPlay(game: Game) {
       .filter((date): date is string => Boolean(date))
       .sort()
       .at(-1) ?? null;
-  return { minutes, lastPlayedAt, played: minutes > 0 || lastPlayedAt !== null };
+  return { minutes, lastPlayedAt, played: minutes > 0 || lastPlayedAt !== null || Boolean(game.note) };
 }
 
 function getWeight(game: Game, filter: SuggestionFilter, now: number) {
@@ -36,11 +36,13 @@ function getWeight(game: Game, filter: SuggestionFilter, now: number) {
     (collection !== null && !game.collections.includes(collection)) ||
     (installedOnly && game.installed !== 1) ||
     (situation === 'new' && played) ||
-    (situation === 'resume' && (!played || recent))
+    (situation === 'resume' && (!played || (recent && !game.note)))
   ) {
     return 0;
   }
-  return (game.favorite === 1 ? 3 : 1) * (played ? 1 : 1.5) * (recent ? 0.2 : 1);
+  // Quem anotou onde parou pretende voltar.
+  const noted = game.note ? 2 : 1;
+  return (game.favorite === 1 ? 3 : 1) * noted * (played ? 1 : 1.5) * (recent ? 0.2 : 1);
 }
 
 // Sorteia a ordem de todos os jogos que servem; os de maior peso tendem a sair antes.
@@ -83,6 +85,9 @@ export function describePlay(game: Game, now = Date.now()): string {
       : 'Sem registro de que você já jogou';
   }
   const since = lastPlayedAt && formatSince(lastPlayedAt, now);
+  if (minutes === 0 && !since) {
+    return 'Você anotou onde parou';
+  }
   if (minutes === 0) {
     return `Aberto ${since}`;
   }
