@@ -54,3 +54,6 @@ mostrará jogos depois que os catálogos forem importados.
   armazenamento seguro do sistema e definir a distribuição compatível com a
   licença. O cache existente do Heroic pode ser uma fonte de importação
   pontual, mas não será uma dependência de execução.
+- O app gerencia a instalação do binário estável oficial por usuário, valida o
+  SHA-256 publicado na API de releases do GitHub e não altera o sistema. O
+  botão “Instalar / verificar Legendary” em Configurações executa essa etapa.

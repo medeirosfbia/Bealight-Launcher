@@ -143,6 +143,27 @@ function compareVersions(left, right) {
   return 0;
 }
 
+async function readBoundedResponse(response, maxSize) {
+  const contentLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > maxSize) {
+    throw new Error('O binário do Legendary excede o tamanho máximo permitido.');
+  }
+  if (!response.body) {
+    throw new Error('O download do Legendary não retornou conteúdo.');
+  }
+
+  const chunks = [];
+  let totalSize = 0;
+  for await (const chunk of response.body) {
+    totalSize += chunk.length;
+    if (totalSize > maxSize) {
+      throw new Error('O binário do Legendary excede o tamanho máximo permitido.');
+    }
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks, totalSize);
+}
+
 async function runVersionCheck(binaryPath) {
   const { stdout } = await execFileAsync(binaryPath, ['--version'], {
     timeout: 10000,
@@ -208,7 +229,7 @@ async function ensureLegendary(
       throw new Error('O download do Legendary foi redirecionado para um host não confiável.');
     }
 
-    const binary = Buffer.from(await response.arrayBuffer());
+    const binary = await readBoundedResponse(response, MAX_DOWNLOAD_SIZE);
     if (binary.length !== release.size || binary.length > MAX_DOWNLOAD_SIZE) {
       throw new Error('O tamanho do binário baixado do Legendary não corresponde ao release.');
     }
