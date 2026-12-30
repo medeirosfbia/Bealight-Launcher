@@ -8,6 +8,7 @@ const KNOWN_FIXES_URL =
   'https://raw.githubusercontent.com/Heroic-Games-Launcher/known-fixes/main/known_fixes.json';
 const CACHE_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10000;
+// O nome não acompanha o do app: trocá-lo faria os prefixos já prontos repetirem a preparação.
 const SETUP_LOG = 'oneshelf-setup.log';
 const COMPONENT_NAME = /^[a-z0-9][a-z0-9_]*$/i;
 

@@ -342,7 +342,7 @@ function createWindow() {
     height: 800,
     minWidth: 960,
     minHeight: 640,
-    title: 'OneShelf',
+    title: 'Faro',
     icon: path.join(__dirname, 'assets/icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#0c1118',

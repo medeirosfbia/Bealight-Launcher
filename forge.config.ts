@@ -8,8 +8,8 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
 const config: ForgeConfig = {
   packagerConfig: {
-    name: 'OneShelf',
-    executableName: 'oneshelf',
+    name: 'Faro',
+    executableName: 'faro',
     icon: 'src/assets/icon',
     asar: true,
   },
@@ -19,8 +19,8 @@ const config: ForgeConfig = {
     new MakerZIP({}, ['darwin']),
     new MakerDeb({
       options: {
-        name: 'oneshelf',
-        productName: 'OneShelf',
+        name: 'faro',
+        productName: 'Faro',
         icon: 'src/assets/icon.png',
       },
     }),

@@ -4,7 +4,7 @@ const { mkdir, open, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { findProcessesByEnv } = require('./processes');
 
-const RUN_VARIABLE = 'ONESHELF_GAME_RUN';
+const RUN_VARIABLE = 'FARO_GAME_RUN';
 const POLL_MS = 250;
 const STARTUP_MS = 90000;
 const EARLY_EXIT_MS = 25000;

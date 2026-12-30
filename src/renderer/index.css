@@ -142,12 +142,6 @@ strong {
   font-size: 21px;
 }
 
-/* A marca não acompanha o tema. */
-.brand em {
-  color: #1fc0fb;
-  font-style: normal;
-}
-
 .logo {
   flex: 0 0 auto;
   width: 38px;

@@ -22,37 +22,24 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-const gamepad =
-  'M452 396q4-4 12-4h18l6 6h48l6-6h18q8 0 12 4l10 8c8 10 14 36 20 68c3 18-6 26-17 25c-12-1-18-8-26-19c-5-8-10-10-18-10h-58c-8 0-13 2-18 10c-8 11-14 18-26 19c-11 1-20-7-17-25c6-32 12-58 20-68z';
-
-// Versão compacta da marca (o 1, o controle e a prateleira), igual nos dois temas.
+// A marca, um F em fita, é igual nos dois temas.
 export function Logo() {
   return (
     <svg className="logo" viewBox="0 0 64 64" aria-hidden="true">
       <defs>
-        <linearGradient id="logo-shelf" x1="0" x2="1">
-          <stop stopColor="#12c4fb"/>
-          <stop offset=".5" stopColor="#4a86f5"/>
-          <stop offset="1" stopColor="#7a3cf0"/>
+        <linearGradient id="logo-fold" gradientUnits="userSpaceOnUse" x1="18" y1="54" x2="50" y2="11">
+          <stop stopColor="#9a4bf7" />
+          <stop offset="1" stopColor="#12c4fb" />
         </linearGradient>
-        <linearGradient id="logo-one" x2="0" y2="1">
-          <stop stopColor="#12bdfb"/>
-          <stop offset="1" stopColor="#6a45ea"/>
+        <linearGradient id="logo-arm" gradientUnits="userSpaceOnUse" x1="18" y1="34" x2="44" y2="34">
+          <stop stopColor="#4a48c8" />
+          <stop offset="1" stopColor="#8a4bf5" />
         </linearGradient>
       </defs>
-      <path fill="url(#logo-one)" d="M23 9.500C27.5 8.5 30 6 31.5 1.500H39V30H29.500V15.500C27.5 16.8 25.5 17.5 23 17.700z"/>
-      <g transform="translate(-96 -73) scale(.25)">
-        <path d={gamepad} fill="#0c1118" stroke="#0c1118" strokeWidth="16"/>
-        <path d={gamepad} fill="url(#logo-shelf)"/>
-        <path fill="#fff" d="M458 414h10v12h12v10h-12v12h-10v-12h-12v-10h12z"/>
-        <path fill="#2be37f" stroke="#2be37f" strokeWidth="3" strokeLinejoin="round" d="M502 419v24l22-12z"/>
-        <circle cx="559" cy="418" r="6.5" fill="#fff"/>
-        <circle cx="559" cy="445" r="6.5" fill="#fff"/>
-        <circle cx="546" cy="431.5" r="6.5" fill="#fff"/>
-        <circle cx="572" cy="431.5" r="6.5" fill="#fff"/>
+      <g fill="none" strokeWidth="13" strokeLinecap="round">
+        <path stroke="url(#logo-arm)" d="M20 33h20" />
+        <path stroke="url(#logo-fold)" d="M18 53V21a10 10 0 0 1 10-10h20" />
       </g>
-      <path fill="url(#logo-shelf)" d="M1.5 42h4.500v11h52V42h4.500v15.500h-61z"/>
-      <path fill="#5a63ee" d="M8 59h6l1 4h-4.500zM56 59h-6l-1 4h4.500z"/>
     </svg>
   );
 }

@@ -38,9 +38,7 @@ export function Sidebar({ page, actions, onNavigate }: Props) {
     <aside className="sidebar">
       <h1 className="brand">
         <Logo />
-        <span>
-          One<em>Shelf</em>
-        </span>
+        <span>faro</span>
       </h1>
       <nav aria-label="Principal">
         <Item

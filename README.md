@@ -1,6 +1,6 @@
-# OneShelf
+# Faro
 
-Suas bibliotecas de jogos em uma prateleira só. Aplicação desktop em Electron.
+Suas bibliotecas de jogos em um lugar só. Aplicação desktop em Electron.
 
 ## Desenvolvimento
 
@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-O banco SQLite é criado em `~/.config/OneShelf/biblioteca.db` no Linux. Quem usou o
+O banco SQLite é criado em `~/.config/Faro/biblioteca.db` no Linux. Quem usou o
 app com o nome antigo continua em `~/.config/Biblioteca Unificada`: o Electron usa o
 nome do app na chave que cifra a sessão Epic, e trocá-lo faria a pessoa perder o login.
 Os arquivos JSON originais não são modificados pela aplicação.
@@ -142,16 +142,16 @@ distribuição, é preciso concluir estes itens:
 
 ## Licenças e avisos
 
-- O OneShelf é distribuído sob a [licença MIT](LICENSE).
+- O Faro é distribuído sob a [licença MIT](LICENSE).
 - O Legendary é um programa separado, licenciado sob GPL-3.0-or-later
   ([código-fonte](https://github.com/legendary-gl/legendary),
   [licença](https://github.com/legendary-gl/legendary/blob/master/LICENSE)).
   O app baixa o binário do repositório oficial e o executa como processo
-  independente. O OneShelf não inclui o binário no instalador nem copia ou
+  independente. O Faro não inclui o binário no instalador nem copia ou
   modifica o código do Legendary.
 - O `EpicGamesLauncher.exe` simulado é um programa separado, de BananaWorks07, sob
   [licença MIT](https://github.com/BananaWorks07/heroic-epic-integration/blob/main/LICENSE).
   Ele é baixado só quando um jogo precisa e não vem no instalador.
-- O OneShelf não é afiliado à Epic Games nem endossado por ela.
+- O Faro não é afiliado à Epic Games nem endossado por ela.
 - O Legendary não é um cliente oficial da Epic. O uso pode estar sujeito a
   restrições nos termos da Epic, com possível risco para a conta do usuário.

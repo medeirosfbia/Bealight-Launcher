@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { keepExistingProfile } = require('./profile.js');
 
 it('keeps the folder and the key name of whoever used the app before the new name', () => {
-  const appData = mkdtempSync(path.join(tmpdir(), 'oneshelf-profile-'));
+  const appData = mkdtempSync(path.join(tmpdir(), 'faro-profile-'));
   const app = { getPath: () => appData, setName: vi.fn(), setPath: vi.fn() };
   try {
     keepExistingProfile(app);
