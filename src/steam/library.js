@@ -1,5 +1,5 @@
 const { getOwnedGames, getStoreItems } = require('./api');
-const { findLocalAccount, readInstalledGames } = require('./local');
+const { findLocalAccount, readInstalledGames, readLocalPlaytime } = require('./local');
 
 function toIsoDate(seconds) {
   return Number.isSafeInteger(seconds) && seconds > 0
@@ -174,6 +174,27 @@ async function refreshSteamInstalls(database, home, fetchImpl) {
   return changed.length > 0 || unlisted.length > 0;
 }
 
+// Completa o que a API não informa. Um valor daqui nunca diminui o que já se sabe.
+async function refreshSteamPlaytime(database, home, steamId) {
+  const account = steamId ?? (await findLocalAccount(home))?.steamId;
+  const playtime = await readLocalPlaytime(home, account);
+  const update = database.prepare(
+    `UPDATE games SET
+       playtime_minutes = MAX(COALESCE(playtime_minutes, 0), @minutes),
+       last_played_at = MAX(COALESCE(last_played_at, ''), @lastPlayedAt)
+     WHERE platform = 'steam' AND external_id = @appId
+       AND (playtime_minutes IS NULL OR playtime_minutes < @minutes
+         OR COALESCE(last_played_at, '') < @lastPlayedAt)`,
+  );
+  let changes = 0;
+  database.transaction(() => {
+    for (const [appId, times] of playtime) {
+      changes += update.run({ appId, ...times }).changes;
+    }
+  })();
+  return changes > 0;
+}
+
 // Só ações conhecidas e um número de jogo viram endereço para o cliente da Steam.
 function getSteamActionUrl(action, appId) {
   const commands = new Map([
@@ -191,5 +212,6 @@ module.exports = {
   getSteamActionUrl,
   mapSteamLibrary,
   refreshSteamInstalls,
+  refreshSteamPlaytime,
   syncSteamLibrary,
 };

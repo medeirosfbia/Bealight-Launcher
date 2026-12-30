@@ -8,6 +8,7 @@ const { getLibraryStatus, listGames } = require('./database.js');
 const {
   launchHeroicGame,
   refreshHeroicInstalls,
+  refreshHeroicPlaytime,
   refreshHeroicSideloads,
 } = require('./heroic.js');
 
@@ -111,6 +112,29 @@ it('lists games added by hand to Heroic only while they exist', async () => {
   expect(await refreshHeroicSideloads(database, home)).toBe(true);
   expect(listGames(database, {})).toEqual([]);
   expect(getLibraryStatus(database).total).toBe(0);
+});
+
+it('reads the playtime Heroic recorded', async () => {
+  const executable = path.join(home, 'game.exe');
+  writeFileSync(executable, '');
+  writeSideloads([{ app_name: 'X', title: 'Manual', is_installed: true, install: { executable } }]);
+  addGame('A', 0, null);
+  const times = { totalPlayed: 61, lastPlayed: '2026-01-31T00:44:20.481Z' };
+  const store = path.join(home, '.var/app/com.heroicgameslauncher.hgl/config/heroic/store');
+  mkdirSync(store, { recursive: true });
+  writeFileSync(
+    path.join(store, 'timestamp.json'),
+    JSON.stringify({ A: times, X: times, B: { totalPlayed: 'x' } }),
+  );
+
+  await refreshHeroicSideloads(database, home);
+  expect(await refreshHeroicPlaytime(database, home)).toBe(true);
+  for (const game of listGames(database, {})) {
+    expect(game).toMatchObject({ playtime_minutes: 61, last_played_at: times.lastPlayed });
+  }
+  // Sem novidade, a biblioteca não precisa ser recarregada.
+  expect(await refreshHeroicSideloads(database, home)).toBe(false);
+  expect(await refreshHeroicPlaytime(database, home)).toBe(false);
 });
 
 it.skipIf(process.platform !== 'linux')('launches through Heroic without its window', async () => {

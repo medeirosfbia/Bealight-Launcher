@@ -247,6 +247,49 @@ strong {
   background: var(--accent);
 }
 
+/* O que jogar */
+
+.top-bar.suggestion-filters {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.featured.suggestion {
+  height: auto;
+  min-height: clamp(420px, 64vh, 620px);
+  padding-top: 110px;
+}
+
+.featured.suggestion::before {
+  background: linear-gradient(80deg, color-mix(in srgb, var(--base) 92%, transparent) 20%, transparent 78%);
+}
+
+.featured-info .suggestion-description {
+  display: -webkit-box;
+  max-width: 60ch;
+  margin-bottom: 14px;
+  overflow: hidden;
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.featured-info .suggestion-facts {
+  margin-bottom: 20px;
+  color: var(--text-soft);
+  font-weight: 400;
+}
+
+.suggestion-title {
+  margin-bottom: 16px;
+}
+
+.suggestion-reason {
+  display: block;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+
 /* Armazenamento */
 
 .storage-button {
@@ -593,7 +636,8 @@ strong {
 
 /* Biblioteca */
 
-.content.library {
+.content.library,
+.content.suggestions {
   padding: 0;
 }
 

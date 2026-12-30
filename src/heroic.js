@@ -47,6 +47,41 @@ async function readHeroicInstalls(home) {
   return found;
 }
 
+// Tempo de jogo que o Heroic registrou, de jogos da Epic e dos adicionados manualmente.
+async function readHeroicPlaytime(home) {
+  const found = new Map();
+  for (const { directory } of getHeroicSources(home)) {
+    const games = await readJson(path.join(directory, 'store/timestamp.json'));
+    for (const [appName, times] of Object.entries(games ?? {})) {
+      const lastPlayedAt = Date.parse(times?.lastPlayed);
+      if (Number.isSafeInteger(times?.totalPlayed) && !Number.isNaN(lastPlayedAt)) {
+        found.set(appName, {
+          minutes: times.totalPlayed,
+          lastPlayedAt: new Date(lastPlayedAt).toISOString(),
+        });
+      }
+    }
+  }
+  return found;
+}
+
+async function refreshHeroicPlaytime(database, home) {
+  const update = database.prepare(
+    `UPDATE games SET playtime_minutes = @minutes, last_played_at = @lastPlayedAt
+     WHERE external_id = @appName
+       AND (platform = 'epic' OR (platform = 'external' AND installed_by = 'heroic'))
+       AND (playtime_minutes IS NOT @minutes OR last_played_at IS NOT @lastPlayedAt)`,
+  );
+  const playtime = await readHeroicPlaytime(home);
+  let changes = 0;
+  database.transaction(() => {
+    for (const [appName, times] of playtime) {
+      changes += update.run({ appName, ...times }).changes;
+    }
+  })();
+  return changes > 0;
+}
+
 function getImageUrl(value) {
   return typeof value === 'string' && value.startsWith('https://') ? value : null;
 }
@@ -54,6 +89,7 @@ function getImageUrl(value) {
 // Jogos que a pessoa adicionou manualmente ao Heroic, fora de qualquer loja.
 async function readHeroicSideloads(home) {
   const found = new Map();
+  const playtime = await readHeroicPlaytime(home);
   for (const { kind, directory } of getHeroicSources(home)) {
     const library = await readJson(path.join(directory, 'sideload_apps/library.json'));
     for (const game of Array.isArray(library?.games) ? library.games : []) {
@@ -72,6 +108,7 @@ async function readHeroicSideloads(home) {
           installPath: path.dirname(executable),
           coverUrl: getImageUrl(game.art_cover),
           portraitUrl: getImageUrl(game.art_square),
+          lastPlayedAt: playtime.get(game.app_name)?.lastPlayedAt ?? null,
         });
       }
     }
@@ -137,5 +174,6 @@ module.exports = {
   launchHeroicGame,
   readHeroicSideloads,
   refreshHeroicInstalls,
+  refreshHeroicPlaytime,
   refreshHeroicSideloads,
 };

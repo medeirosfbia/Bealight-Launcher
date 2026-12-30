@@ -119,6 +119,11 @@ const migrations = [
     version: 5,
     statements: ['ALTER TABLE games ADD COLUMN installed_by TEXT'],
   },
+  {
+    // Jogos que a pessoa não quer ver em "O que jogar".
+    version: 6,
+    statements: ['ALTER TABLE games ADD COLUMN skip_suggestion INTEGER NOT NULL DEFAULT 0'],
+  },
 ];
 
 const gameSections = new Set([
@@ -141,7 +146,10 @@ const installationFilters = new Set(['any', 'installed', 'not-installed']);
 
 const GAME_COLUMNS = `g.id, g.platform, g.external_id, g.title, g.developer,
   g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
-  g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite`;
+  g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite,
+  g.skip_suggestion,
+  (SELECT MAX(lh.launched_at) FROM launch_history lh
+   WHERE lh.game_id = g.id AND lh.success = 1) AS last_launched_at`;
 
 function queryGames(database, conditions, parameters = []) {
   return database
@@ -169,10 +177,13 @@ function getGameGroups(database) {
   );
 }
 
-// O favorito é do jogo, então vale para todas as cópias.
+// Estas marcas são do jogo, então valem para todas as cópias.
 function withCopies(game, copies) {
-  const favorite = copies.some((copy) => copy.favorite === 1) ? 1 : 0;
-  return { ...game, favorite, copies: copies.map((copy) => ({ ...copy, favorite })) };
+  const marks = {
+    favorite: copies.some((copy) => copy.favorite === 1) ? 1 : 0,
+    skip_suggestion: copies.some((copy) => copy.skip_suggestion === 1) ? 1 : 0,
+  };
+  return { ...game, ...marks, copies: copies.map((copy) => ({ ...copy, ...marks })) };
 }
 
 function listGames(database, input) {
@@ -332,19 +343,27 @@ function listFeaturedGames(database, featured, groups) {
   return [...highlights.values()].slice(0, 6);
 }
 
-function setFavorite(database, gameId, favorite) {
-  if (!Number.isSafeInteger(gameId) || typeof favorite !== 'boolean') {
+function setMark(database, column, gameId, marked) {
+  if (!Number.isSafeInteger(gameId) || typeof marked !== 'boolean') {
     throw new TypeError('Jogo inválido.');
   }
   const copies = getGameGroups(database).find((group) =>
     group.some((copy) => copy.id === gameId),
   ) ?? [{ id: gameId }];
-  const update = database.prepare('UPDATE games SET favorite = ? WHERE id = ?');
+  const update = database.prepare(`UPDATE games SET ${column} = ? WHERE id = ?`);
   database.transaction(() => {
     for (const { id } of copies) {
-      update.run(favorite ? 1 : 0, id);
+      update.run(marked ? 1 : 0, id);
     }
   })();
+}
+
+function setFavorite(database, gameId, favorite) {
+  setMark(database, 'favorite', gameId, favorite);
+}
+
+function setSkipSuggestion(database, gameId, skip) {
+  setMark(database, 'skip_suggestion', gameId, skip);
 }
 
 function migrateDatabase(database) {
@@ -394,4 +413,5 @@ module.exports = {
   migrateDatabase,
   openDatabase,
   setFavorite,
+  setSkipSuggestion,
 };

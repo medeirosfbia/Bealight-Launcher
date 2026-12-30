@@ -15,6 +15,7 @@ export type Page =
   | { name: 'library' }
   | { name: 'game' }
   | { name: 'store'; store: StoreId }
+  | { name: 'suggestions' }
   | { name: 'storage' }
   | { name: 'accounts' }
   | { name: 'settings' };
@@ -54,7 +55,7 @@ interface SyncRun {
 export interface LibraryStatus {
   total: number;
   installed: number;
-  featured: Array<Game & { last_launched_at: string | null }>;
+  featured: Game[];
   stores: Array<{ id: StoreId | 'external'; total: number; installed: number; lastSync: SyncRun | null }>;
   collections: Record<Exclude<Collection, 'games'>, number>;
 }
@@ -83,6 +84,10 @@ export interface Game {
   playtime_minutes: number | null;
   last_played_at?: string | null;
   favorite: number;
+  // Fora de "O que jogar".
+  skip_suggestion: number;
+  // Última vez que o jogo foi aberto por este app.
+  last_launched_at: string | null;
   access_types: string | null;
   // Todas as cópias do jogo nas lojas, incluindo esta.
   copies: GameCopy[];
@@ -170,6 +175,7 @@ declare global {
       getStatus: (featured: Featured) => Promise<LibraryStatus>;
       listGames: (filter: Partial<LibraryFilter>) => Promise<Game[]>;
       setFavorite: (gameId: number, favorite: boolean) => Promise<void>;
+      setSkipSuggestion: (gameId: number, skip: boolean) => Promise<void>;
       getStorage: () => Promise<StorageInfo>;
       openGameFolder: (gameId: number) => Promise<void>;
       getVersion: () => Promise<string>;

@@ -80,6 +80,18 @@ mostra cada cópia. A comparação usa o título, sem símbolos e sem edições 
 Year" ou "Deluxe". Itens da mesma loja nunca são unidos, nem versões vendidas como outro
 produto, como "Definitive" e "Remastered". As regras estão em `src/game-groups.js`.
 
+## O que jogar
+
+Sugere um jogo da própria biblioteca, com o motivo, e mais três ideias. Dá para escolher entre
+nunca jogados e jogos para retomar, e entre os instalados e a biblioteca toda. O sorteio
+(`src/renderer/suggestions.ts`) favorece os favoritos e o que nunca foi jogado, e deixa para trás
+o que foi jogado nas últimas duas semanas. Tudo acontece no computador.
+
+O tempo de jogo vem da Steam (da conta e, para os jogos da família, dos arquivos do cliente) e do
+Heroic. A Epic não o informa, então um jogo aberto só pelo
+programa dela aparece como "sem registro". "Não sugerir mais" tira um jogo dali, e a página ou o
+menu dele desfaz.
+
 ## Armazenamento
 
 A barra no fim do menu mostra o espaço livre e abre a lista dos jogos por tamanho. Ali se

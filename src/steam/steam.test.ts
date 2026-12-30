@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 const { getLibraryStatus, listGames, openDatabase } = require('../database.js');
 const { SteamAccount, validateAccount } = require('./account.js');
-const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./library.js');
+const { getSteamActionUrl, refreshSteamInstalls, refreshSteamPlaytime, syncSteamLibrary } = require('./library.js');
 const { findLocalAccount, parseVdf, readInstalledGames } = require('./local.js');
 
 const account = { key: 'a'.repeat(32), steamId: '76561190000000001' };
@@ -213,4 +213,38 @@ describe('Steam account', () => {
     expect(() => validateAccount({ ...account, key: 'x' })).toThrow('32 letras e números');
     expect(() => validateAccount({ ...account, steamId: '1' })).toThrow('SteamID');
   });
+});
+
+it('completa o tempo dos jogos da família com os arquivos do cliente', async () => {
+  const database = openDatabase(path.join(home, 'biblioteca.db'));
+  const insert = database.prepare(
+    `INSERT INTO games (platform, external_id, title, playtime_minutes, last_played_at,
+                        created_at, updated_at)
+     VALUES ('steam', ?, ?, ?, ?, '', '')`,
+  );
+  insert.run('10', 'Família', null, null);
+  insert.run('20', 'Próprio', 500, '2026-01-01T00:00:00.000Z');
+  const folder = path.join(
+    home,
+    '.local/share/Steam/userdata',
+    String(BigInt(account.steamId) - 76561197960265728n),
+    'config',
+  );
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    path.join(folder, 'localconfig.vdf'),
+    `"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" {
+      "10" { "LastPlayed" "1700000000" "Playtime" "90" }
+      "20" { "LastPlayed" "1700000000" "Playtime" "60" }
+    } } } } }`,
+  );
+
+  expect(await refreshSteamPlaytime(database, home, account.steamId)).toBe(true);
+  expect(listGames(database, {})).toMatchObject([
+    { title: 'Família', playtime_minutes: 90, last_played_at: '2023-11-14T22:13:20.000Z' },
+    { title: 'Próprio', playtime_minutes: 500, last_played_at: '2026-01-01T00:00:00.000Z' },
+  ]);
+  expect(await refreshSteamPlaytime(database, home, account.steamId)).toBe(false);
+  expect(await refreshSteamPlaytime(database, home, '76561190000000009')).toBe(false);
+  database.close();
 });

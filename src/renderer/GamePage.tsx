@@ -18,6 +18,7 @@ interface Props {
   onCopy: (copy: GameCopy) => void;
   onBack: () => void;
   onFavorite: (game: Game) => void;
+  onSkipSuggestion: (game: Game) => void;
   onOpenAccounts: () => void;
   onDialog: (dialog: GameDialog) => void;
 }
@@ -228,6 +229,18 @@ export function GamePage(props: Props) {
         {isEpic && action !== null && viewedAction === null && (
           <p className="notice" role="status">
             Aguarde: há uma operação em andamento em {target?.title}.
+          </p>
+        )}
+        {game.skip_suggestion === 1 && (
+          <p className="notice">
+            Este jogo não aparece em “O que jogar”.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => props.onSkipSuggestion(game)}
+            >
+              Voltar a sugerir
+            </button>
           </p>
         )}
         {byHeroic && (

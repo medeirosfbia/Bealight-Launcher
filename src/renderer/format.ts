@@ -31,3 +31,15 @@ export function getSizeFacts(
     ['Livre no disco', freeSpace === null ? null : formatSize(freeSpace)],
   ];
 }
+
+export function formatPlaytime(minutes: number | null): string | null {
+  if (minutes === null) {
+    return null;
+  }
+  if (minutes === 0) {
+    return 'Nunca jogado';
+  }
+  return minutes < 60
+    ? `${minutes} min`
+    : `${(minutes / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
+}

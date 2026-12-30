@@ -1,17 +1,5 @@
-import { getSizeFacts } from './format';
+import { formatPlaytime, getSizeFacts } from './format';
 import type { Game, GameSize } from './types';
-
-function formatPlaytime(minutes: number | null): string | null {
-  if (minutes === null) {
-    return null;
-  }
-  if (minutes === 0) {
-    return 'Nunca jogado';
-  }
-  return minutes < 60
-    ? `${minutes} min`
-    : `${(minutes / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`;
-}
 
 function describeAccess(types: string | null): string {
   if (types?.includes('family_shared')) {

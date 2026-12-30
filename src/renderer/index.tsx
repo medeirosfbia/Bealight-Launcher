@@ -17,9 +17,17 @@ import { useEpicAccount } from './useEpicAccount';
 import { useGameActions } from './useGameActions';
 import { useSteamAccount } from './useSteamAccount';
 import { useStorage } from './useStorage';
+import { SuggestionsPage } from './SuggestionsPage';
+import { useSuggestions } from './useSuggestions';
 import { useStoredChoice } from './useStoredChoice';
 import { useTheme } from './useTheme';
 import './index.css';
+
+const originLabels = {
+  library: 'Biblioteca',
+  storage: 'Armazenamento',
+  suggestions: 'O que jogar',
+};
 
 function App() {
   const [theme, setTheme] = useTheme();
@@ -44,9 +52,11 @@ function App() {
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [dialog, setDialog] = useState<GameDialog | null>(null);
   // A página do jogo volta para onde a pessoa estava.
-  const [origin, setOrigin] = useState<'library' | 'storage'>('library');
+  const [origin, setOrigin] = useState<'library' | 'storage' | 'suggestions'>('library');
   const libraryScroll = useRef(0);
   const storage = useStorage(refresh, notify);
+
+  const suggestions = useSuggestions(page.name === 'suggestions', refresh);
 
   const reloadLibrary = () => setRefresh((current) => current + 1);
   const changeGame = (gameId: number, change: Partial<Game>) =>
@@ -130,7 +140,7 @@ function App() {
 
   const openGame = (game: Game) => {
     setSelectedGame(game);
-    setOrigin(page.name === 'storage' ? 'storage' : 'library');
+    setOrigin(page.name === 'storage' || page.name === 'suggestions' ? page.name : 'library');
     navigate({ name: 'game' });
   };
 
@@ -155,18 +165,45 @@ function App() {
     setMenu({ game, x: event.clientX, y: event.clientY });
   };
 
-  const toggleFavorite = (game: Game) => {
-    const favorite = game.favorite !== 1;
-    void window.biblioteca
-      ?.setFavorite(game.id, favorite)
-      .then(() => {
-        game.copies.forEach(({ id }) => changeGame(id, { favorite: favorite ? 1 : 0 }));
+  // A marca é do jogo, então muda em todas as cópias que estão na tela.
+  const changeMark = (
+    game: Game,
+    change: Partial<Pick<Game, 'favorite' | 'skip_suggestion'>>,
+    save: () => Promise<void> | undefined,
+    failure: string,
+  ) => {
+    void save()
+      ?.then(() => {
+        game.copies.forEach(({ id }) => changeGame(id, change));
         reloadLibrary();
       })
       .catch((error: unknown) => {
-        console.error('Não foi possível alterar os favoritos.', error);
-        notify('error', 'Não foi possível alterar os favoritos.');
+        console.error(failure, error);
+        notify('error', failure);
       });
+  };
+
+  const toggleFavorite = (game: Game) => {
+    const favorite = game.favorite !== 1;
+    changeMark(
+      game,
+      { favorite: favorite ? 1 : 0 },
+      () => window.biblioteca?.setFavorite(game.id, favorite),
+      'Não foi possível alterar os favoritos.',
+    );
+  };
+
+  const toggleSkipSuggestion = (game: Game) => {
+    const skip = game.skip_suggestion !== 1;
+    changeMark(
+      game,
+      { skip_suggestion: skip ? 1 : 0 },
+      () => window.biblioteca?.setSkipSuggestion(game.id, skip),
+      'Não foi possível alterar as sugestões.',
+    );
+    if (skip) {
+      notify('success', `${game.title} não será mais sugerido. Dá para desfazer na página do jogo.`);
+    }
   };
 
   const disk = storage.info?.disks[0] ?? null;
@@ -208,11 +245,25 @@ function App() {
             onCopy={(copy) => setSelectedGame({ ...copy, copies: selectedGame.copies })}
             size={sizes[selectedGame.id]}
             freeSpace={disk?.free ?? null}
-            backLabel={origin === 'storage' ? 'Armazenamento' : 'Biblioteca'}
+            backLabel={originLabels[origin]}
             onBack={() => navigate({ name: origin })}
             onFavorite={toggleFavorite}
+            onSkipSuggestion={toggleSkipSuggestion}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
             onDialog={setDialog}
+          />
+        )}
+        {page.name === 'suggestions' && (
+          <SuggestionsPage
+            suggestions={suggestions}
+            sizes={sizes}
+            freeSpace={disk?.free ?? null}
+            connected={account.connected}
+            actions={actions}
+            onOpen={openGame}
+            onSkip={toggleSkipSuggestion}
+            onDialog={setDialog}
+            onMenu={openMenu}
           />
         )}
         {page.name === 'storage' && (
@@ -263,6 +314,7 @@ function App() {
           sizes={sizes}
           onOpen={openGame}
           onFavorite={toggleFavorite}
+          onSkipSuggestion={toggleSkipSuggestion}
           onDialog={setDialog}
           onClose={() => setMenu(null)}
         />

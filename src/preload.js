@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('biblioteca', {
   getStatus: (featured) => ipcRenderer.invoke('library:getStatus', featured),
   listGames: (filter) => ipcRenderer.invoke('library:listGames', filter),
   setFavorite: (gameId, favorite) => ipcRenderer.invoke('library:setFavorite', gameId, favorite),
+  setSkipSuggestion: (gameId, skip) =>
+    ipcRenderer.invoke('library:setSkipSuggestion', gameId, skip),
   getStorage: () => ipcRenderer.invoke('storage:get'),
   openGameFolder: (gameId) => ipcRenderer.invoke('storage:openFolder', gameId),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),

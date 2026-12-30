@@ -115,4 +115,46 @@ async function readInstalledGames(home, platform) {
   return installed;
 }
 
-module.exports = { findLocalAccount, getSteamDirectories, parseVdf, readInstalledGames };
+const FIRST_STEAM_ID = 76561197960265728n;
+
+function getField(object, name) {
+  const key = Object.keys(object ?? {}).find((item) => item.toLowerCase() === name);
+  return key === undefined ? undefined : object[key];
+}
+
+// Tempo de jogo que o cliente guardou para uma conta. Inclui os jogos da família, que a
+// API da Steam não informa.
+async function readLocalPlaytime(home, steamId, platform) {
+  const found = new Map();
+  if (!/^\d{17}$/.test(steamId ?? '')) {
+    return found;
+  }
+  const folder = String(BigInt(steamId) - FIRST_STEAM_ID);
+  for (const directory of getSteamDirectories(home, platform)) {
+    const config = await readVdf(
+      path.join(directory, 'userdata', folder, 'config/localconfig.vdf'),
+    );
+    const apps = ['userlocalconfigstore', 'software', 'valve', 'steam', 'apps'].reduce(
+      getField,
+      config,
+    );
+    for (const [appId, app] of Object.entries(apps ?? {})) {
+      const playedAt = Number(app?.LastPlayed);
+      if (playedAt > 0) {
+        found.set(appId, {
+          minutes: Number(app.Playtime) || 0,
+          lastPlayedAt: new Date(playedAt * 1000).toISOString(),
+        });
+      }
+    }
+  }
+  return found;
+}
+
+module.exports = {
+  findLocalAccount,
+  getSteamDirectories,
+  parseVdf,
+  readInstalledGames,
+  readLocalPlaytime,
+};

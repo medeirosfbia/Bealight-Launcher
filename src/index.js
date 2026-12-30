@@ -12,7 +12,13 @@ const { randomUUID } = require('node:crypto');
 const { stat } = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database');
+const {
+  getLibraryStatus,
+  listGames,
+  openDatabase,
+  setFavorite,
+  setSkipSuggestion,
+} = require('./database');
 const { getExternalLinkUrl } = require('./external-links');
 const { getEpicGameDetails, getEpicGameSize } = require('./epic/details');
 const {
@@ -37,10 +43,20 @@ const {
   isEpicAuthorizationRedirect,
   parseEpicAuthorizationResponse,
 } = require('./epic/authorization');
-const { launchHeroicGame, refreshHeroicInstalls, refreshHeroicSideloads } = require('./heroic');
+const {
+  launchHeroicGame,
+  refreshHeroicInstalls,
+  refreshHeroicPlaytime,
+  refreshHeroicSideloads,
+} = require('./heroic');
 const { SteamAccount, validateAccount } = require('./steam/account');
 const { openSteamInBackground } = require('./steam/client');
-const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./steam/library');
+const {
+  getSteamActionUrl,
+  refreshSteamInstalls,
+  refreshSteamPlaytime,
+  syncSteamLibrary,
+} = require('./steam/library');
 const { findLocalAccount } = require('./steam/local');
 const {
   COVER_SCHEME,
@@ -192,6 +208,9 @@ function registerIpcHandlers(userDataPath) {
   ipcMain.handle('library:listGames', (_event, input) => listGames(database, input));
   ipcMain.handle('library:setFavorite', (_event, gameId, favorite) =>
     setFavorite(database, gameId, favorite),
+  );
+  ipcMain.handle('library:setSkipSuggestion', (_event, gameId, skip) =>
+    setSkipSuggestion(database, gameId, skip),
   );
   ipcMain.handle('store:show', (_event, storeId, bounds) => storeViews.show(storeId, bounds));
   ipcMain.handle('store:hide', () => storeViews.hide());
@@ -473,9 +492,17 @@ async function refreshInstalls() {
   const home = app.getPath('home');
   try {
     const results = await Promise.allSettled([
-      refreshSteamInstalls(database, home),
+      (async () => {
+        const changed = await refreshSteamInstalls(database, home);
+        const account = await steamAccount.read().catch(() => null);
+        return (await refreshSteamPlaytime(database, home, account?.steamId)) || changed;
+      })(),
       refreshHeroicInstalls(database, home),
-      refreshHeroicSideloads(database, home),
+      (async () => {
+        // O tempo de jogo vale também para os jogos que acabaram de entrar.
+        const changed = await refreshHeroicSideloads(database, home);
+        return (await refreshHeroicPlaytime(database, home)) || changed;
+      })(),
       refreshSteamShortcuts(database, home),
     ]);
     for (const { reason } of results.filter((result) => result.status === 'rejected')) {

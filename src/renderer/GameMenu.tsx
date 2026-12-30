@@ -19,6 +19,7 @@ interface Props {
   sizes: StorageInfo['sizes'];
   onOpen: (game: Game) => void;
   onFavorite: (game: Game) => void;
+  onSkipSuggestion: (game: Game) => void;
   onDialog: (dialog: GameDialog) => void;
   onClose: () => void;
 }
@@ -179,6 +180,14 @@ export function GameMenu(props: Props) {
         label: game.favorite === 1 ? 'Remover dos favoritos' : 'Adicionar aos favoritos',
         onSelect: () => props.onFavorite(game),
       },
+      ...(game.is_dlc
+        ? []
+        : [
+            {
+              label: game.skip_suggestion === 1 ? 'Voltar a sugerir' : 'Não sugerir mais',
+              onSelect: () => props.onSkipSuggestion(game),
+            },
+          ]),
     ],
     forEachCopy(installed, props, getManageItems),
   ].filter((group) => group.length > 0);
