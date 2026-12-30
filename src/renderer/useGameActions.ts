@@ -2,23 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from './errors';
 import type { GameRun } from './GameNotice';
 import type { InstallChoice } from './InstallDialog';
-import type { Game } from './types';
+import { isSteam, type Game, type SteamAction } from './types';
+import type { Notify } from './Toasts';
 import type { UninstallChoice } from './UninstallDialog';
 
 export type GameActions = ReturnType<typeof useGameActions>;
 
 interface Options {
+  notify: Notify;
   viewedGameId: number | null;
   onGameChange: (gameId: number, change: Partial<Game>) => void;
   onLibraryChange: () => void;
 }
 
-export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: Options) {
+export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryChange }: Options) {
   const [action, setAction] = useState<'install' | 'launch' | 'uninstall' | null>(null);
   const [target, setTarget] = useState<Game | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [runs, setRuns] = useState<Record<number, GameRun>>({});
   const [notice, setNotice] = useState<GameRun | null>(null);
   const viewed = useRef(viewedGameId);
@@ -65,8 +65,6 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
     setAction(name);
     setTarget(game);
     setProgress(null);
-    setError(null);
-    setMessage(null);
   };
 
   const finish = () => {
@@ -75,14 +73,38 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
     setProgress(null);
   };
 
+  // A Steam cuida do resto na janela dela, então aqui só dá para dizer que o pedido foi feito.
+  const openSteam = async (game: Game, steamAction: SteamAction) => {
+    try {
+      await window.biblioteca?.openSteamGame(game.id, steamAction);
+      notify(
+        'success',
+        describeFor(
+          game,
+          steamAction === 'play' ? 'Abrindo pela Steam…' : 'Continue na janela da Steam.',
+        ),
+      );
+      if (steamAction === 'play') {
+        onLibraryChange();
+      }
+    } catch (reason) {
+      console.error('Não foi possível abrir a Steam.', reason);
+      notify('error', describeFor(game, getErrorMessage(reason, 'Não foi possível abrir a Steam.')));
+    }
+  };
+
   const launch = async (game: Game) => {
+    if (isSteam(game)) {
+      await openSteam(game, 'play');
+      return;
+    }
     begin('launch', game);
     setNotice(null);
     try {
       await window.biblioteca?.launchEpicGame(game.id);
     } catch (reason) {
       console.error('Não foi possível iniciar o jogo.', reason);
-      setError(describeFor(game, getErrorMessage(reason, 'Não foi possível iniciar o jogo.')));
+      notify('error', describeFor(game, getErrorMessage(reason, 'Não foi possível iniciar o jogo.')));
     } finally {
       finish();
     }
@@ -96,7 +118,8 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
     try {
       const result = await window.biblioteca.installEpicGame(game.id, choice);
       if (result.cancelled) {
-        setMessage(
+        notify(
+          'success',
           describeFor(
             game,
             'Instalação cancelada. Ao instalar de novo, o download continua de onde parou.',
@@ -104,7 +127,7 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
         );
         return;
       }
-      setMessage(describeFor(game, result.warning ?? 'Jogo instalado.'));
+      notify('success', describeFor(game, result.warning ?? 'Jogo instalado.'));
       onGameChange(game.id, { installed: 1 });
       onLibraryChange();
       try {
@@ -118,7 +141,7 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
       }
     } catch (reason) {
       console.error('Não foi possível instalar o jogo.', reason);
-      setError(describeFor(game, getErrorMessage(reason, 'Não foi possível instalar o jogo.')));
+      notify('error', describeFor(game, getErrorMessage(reason, 'Não foi possível instalar o jogo.')));
     } finally {
       finish();
     }
@@ -132,15 +155,16 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
     try {
       const result = await window.biblioteca.uninstallEpicGame(game.id, choice);
       if (result.cancelled) {
-        setMessage(describeFor(game, 'Desinstalação cancelada.'));
+        notify('success', describeFor(game, 'Desinstalação cancelada.'));
         return;
       }
       onGameChange(game.id, { installed: 0, install_path: null });
-      setMessage(describeFor(game, ['Jogo desinstalado.', ...result.warnings].join(' ')));
+      notify('success', describeFor(game, ['Jogo desinstalado.', ...result.warnings].join(' ')));
       onLibraryChange();
     } catch (reason) {
       console.error('Não foi possível desinstalar o jogo.', reason);
-      setError(
+      notify(
+        'error',
         describeFor(game, getErrorMessage(reason, 'Não foi possível desinstalar o jogo.')),
       );
     } finally {
@@ -151,21 +175,21 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
   const cancelInstall = () => {
     void window.biblioteca?.cancelEpicGameOperation().catch((reason: unknown) => {
       console.error('Não foi possível cancelar a instalação.', reason);
-      setError('Não foi possível cancelar a instalação.');
+      notify('error', 'Não foi possível cancelar a instalação.');
     });
   };
 
   const stop = (gameId: number) => {
     void window.biblioteca?.stopEpicGame(gameId).catch((reason: unknown) => {
       console.error('Não foi possível encerrar o jogo.', reason);
-      setError(getErrorMessage(reason, 'Não foi possível encerrar o jogo.'));
+      notify('error', getErrorMessage(reason, 'Não foi possível encerrar o jogo.'));
     });
   };
 
   const openLog = (gameId: number) => {
     void window.biblioteca?.openEpicGameLog(gameId).catch((reason: unknown) => {
       console.error('Não foi possível abrir o log do jogo.', reason);
-      setError(getErrorMessage(reason, 'Não foi possível abrir o log do jogo.'));
+      notify('error', getErrorMessage(reason, 'Não foi possível abrir o log do jogo.'));
     });
   };
 
@@ -174,27 +198,20 @@ export function useGameActions({ viewedGameId, onGameChange, onLibraryChange }: 
     return state === 'starting' || state === 'running' ? state : null;
   };
 
-  const clearFeedback = () => {
-    setError(null);
-    setMessage(null);
-  };
-
   return {
     action,
     target,
     progress,
-    error,
-    message,
     runs,
     notice,
     getRunState,
     launch,
+    openSteam,
     install,
     uninstall,
     cancelInstall,
     stop,
     openLog,
-    clearFeedback,
     closeNotice: () => setNotice(null),
   };
 }

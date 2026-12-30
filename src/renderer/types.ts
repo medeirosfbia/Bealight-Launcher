@@ -26,6 +26,10 @@ export function getStoreName(platform: string): string {
   return storeNames[platform.toLowerCase() as StoreId] ?? platform;
 }
 
+export function isSteam(game: { platform: string }): boolean {
+  return game.platform.toLowerCase() === 'steam';
+}
+
 interface SyncRun {
   started_at: string;
   status: string;
@@ -59,6 +63,7 @@ export interface Game {
   installed: number | null;
   install_path: string | null;
   playtime_minutes: number | null;
+  last_played_at?: string | null;
   favorite: number;
   access_types: string | null;
 }
@@ -68,6 +73,17 @@ export interface EpicSyncResult {
   updated: number;
   total: number;
 }
+
+export interface SteamSyncResult extends EpicSyncResult {
+  warning: string | null;
+}
+
+export interface SteamConnection {
+  connected: boolean;
+  localAccount: { steamId: string; name: string | null } | null;
+}
+
+export type SteamAction = 'play' | 'install' | 'uninstall';
 
 interface EpicConnectionStatus {
   connected: boolean;
@@ -102,7 +118,13 @@ declare global {
       hideStore: () => Promise<void>;
       navigateStore: (storeId: StoreId, action: StoreAction) => Promise<void>;
       onStoreState: (listener: (state: StoreState) => void) => () => void;
-      openExternalLink: (linkId: 'legendary-source') => Promise<void>;
+      openExternalLink: (linkId: 'legendary-source' | 'steam-api-key') => Promise<void>;
+      onLibraryChange: (listener: () => void) => () => void;
+      getSteamStatus: () => Promise<SteamConnection>;
+      connectSteam: (account: { key: string; steamId: string }) => Promise<SteamSyncResult>;
+      syncSteamLibrary: () => Promise<SteamSyncResult>;
+      disconnectSteam: () => Promise<void>;
+      openSteamGame: (gameId: number, action: SteamAction) => Promise<void>;
       checkEpicEngine: () => Promise<{
         version: string;
         versionOutput: string;

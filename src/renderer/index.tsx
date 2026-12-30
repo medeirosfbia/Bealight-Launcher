@@ -8,9 +8,11 @@ import { Library } from './Library';
 import { SettingsPage } from './SettingsPage';
 import { Sidebar } from './Sidebar';
 import { StorePage } from './StorePage';
+import { Toasts, useToasts } from './Toasts';
 import type { Featured, Game, LibraryFilter, LibraryStatus, Page } from './types';
 import { useEpicAccount } from './useEpicAccount';
 import { useGameActions } from './useGameActions';
+import { useSteamAccount } from './useSteamAccount';
 import { useStoredChoice } from './useStoredChoice';
 import { useTheme } from './useTheme';
 import './index.css';
@@ -22,6 +24,7 @@ function App() {
     ['installed', 'recent', 'favorites', 'off'],
     'installed',
   );
+  const { toasts, notify, dismiss } = useToasts();
   const [page, setPage] = useState<Page>({ name: 'library' });
   const [filter, setFilter] = useState<LibraryFilter>({
     section: 'games',
@@ -40,8 +43,10 @@ function App() {
   const changeGame = (gameId: number, change: Partial<Game>) =>
     setSelectedGame((game) => (game?.id === gameId ? { ...game, ...change } : game));
 
-  const account = useEpicAccount(page.name, reloadLibrary);
+  const account = useEpicAccount(page.name, notify, reloadLibrary);
+  const steam = useSteamAccount(notify, reloadLibrary);
   const actions = useGameActions({
+    notify,
     viewedGameId: page.name === 'game' ? selectedGame?.id ?? null : null,
     onGameChange: changeGame,
     onLibraryChange: reloadLibrary,
@@ -74,6 +79,23 @@ function App() {
     };
   }, [filter, featured, refresh]);
 
+  // Um jogo instalado ou removido pela Steam muda também a página que está aberta.
+  useEffect(
+    () =>
+      window.biblioteca?.onLibraryChange(() => {
+        reloadLibrary();
+        void window.biblioteca
+          ?.listGames({ store: 'steam' })
+          .then((list) =>
+            setSelectedGame((game) => list.find((item) => item.id === game?.id) ?? game),
+          )
+          .catch((error: unknown) => {
+            console.error('Não foi possível atualizar o jogo aberto.', error);
+          });
+      }),
+    [],
+  );
+
   const navigate = (next: Page) => {
     if (page.name === 'library') {
       libraryScroll.current = window.scrollY;
@@ -94,7 +116,7 @@ function App() {
       })
       .catch((error: unknown) => {
         console.error('Não foi possível alterar os favoritos.', error);
-        setLibraryError('Não foi possível alterar os favoritos.');
+        notify('error', 'Não foi possível alterar os favoritos.');
       });
   };
 
@@ -110,12 +132,12 @@ function App() {
             error={libraryError}
             filter={filter}
             account={account}
+            steam={steam}
             actions={actions}
             scrollPosition={libraryScroll.current}
             onFilter={(change) => setFilter((current) => ({ ...current, ...change }))}
             onOpen={(game) => {
               setSelectedGame(game);
-              actions.clearFeedback();
               navigate({ name: 'game' });
             }}
             onFavorite={toggleFavorite}
@@ -134,26 +156,30 @@ function App() {
           />
         )}
         {page.name === 'store' && <StorePage key={page.store} store={page.store} />}
-        {page.name === 'accounts' && <AccountsPage account={account} />}
+        {page.name === 'accounts' && <AccountsPage account={account} steam={steam} />}
         {page.name === 'settings' && (
           <SettingsPage
             theme={theme}
             featured={featured}
+            notify={notify}
             onTheme={setTheme}
             onFeatured={setFeatured}
           />
         )}
-        {actions.notice && (
-          <GameNotice
-            run={actions.notice}
-            onStop={() => {
-              actions.stop(actions.notice!.gameId);
-              actions.closeNotice();
-            }}
-            onOpenLog={() => actions.openLog(actions.notice!.gameId)}
-            onClose={actions.closeNotice}
-          />
-        )}
+        <div className="feedback">
+          {actions.notice && (
+            <GameNotice
+              run={actions.notice}
+              onStop={() => {
+                actions.stop(actions.notice!.gameId);
+                actions.closeNotice();
+              }}
+              onOpenLog={() => actions.openLog(actions.notice!.gameId)}
+              onClose={actions.closeNotice}
+            />
+          )}
+          <Toasts toasts={toasts} onDismiss={dismiss} />
+        </div>
       </main>
     </div>
   );

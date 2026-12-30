@@ -1,38 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from './errors';
+import type { Notify } from './Toasts';
 import type { EpicSyncResult, Page } from './types';
 
 export type EpicAccount = ReturnType<typeof useEpicAccount>;
 
-export function useEpicAccount(page: Page['name'], onSynced: () => void) {
+export function useEpicAccount(page: Page['name'], notify: Notify, onSynced: () => void) {
   const [connected, setConnected] = useState<boolean | null>(null);
   const [loginStarted, setLoginStarted] = useState(false);
   const [operation, setOperation] = useState<'login' | 'sync' | 'disconnect' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const loginMonitor = useRef(0);
   const initialSync = useRef(false);
   const statusFailed = useRef(false);
 
   const synchronize = async () => {
     if (!window.biblioteca) {
-      setError('A sincronização da Epic exige o aplicativo Electron.');
+      notify('error', 'A sincronização da Epic exige o aplicativo Electron.');
       return;
     }
     setOperation('sync');
-    setError(null);
-    setMessage(null);
     let result: EpicSyncResult;
     try {
       result = await window.biblioteca.syncEpicLibrary();
     } catch (reason) {
       console.error('Não foi possível sincronizar a biblioteca Epic.', reason);
-      setError(getErrorMessage(reason, 'Não foi possível sincronizar a biblioteca Epic.'));
+      notify('error', getErrorMessage(reason, 'Não foi possível sincronizar a biblioteca Epic.'));
       return;
     } finally {
       setOperation(null);
     }
-    setMessage(
+    notify(
+      'success',
       result.added > 0
         ? `Epic sincronizada: ${result.added} ${result.added === 1 ? 'novo item' : 'novos itens'}.`
         : 'Epic sincronizada. Nenhum jogo novo.',
@@ -61,19 +59,18 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
           await synchronize();
           return;
         }
-        setMessage(null);
-        setError(result.loginError ?? 'O login foi encerrado antes de conectar a conta Epic.');
+        notify('error', result.loginError ?? 'O login foi encerrado antes de conectar a conta Epic.');
         return;
       } catch (reason) {
         console.error('Não foi possível verificar o login Epic.', reason);
         setLoginStarted(false);
-        setError(getErrorMessage(reason, 'Não foi possível verificar o login Epic.'));
+        notify('error', getErrorMessage(reason, 'Não foi possível verificar o login Epic.'));
         return;
       }
     }
     if (monitorId === loginMonitor.current) {
       setLoginStarted(false);
-      setError('O login Epic excedeu o tempo limite.');
+      notify('error', 'O login Epic excedeu o tempo limite.');
       void window.biblioteca.cancelEpicLogin();
     }
   };
@@ -90,9 +87,6 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       .getEpicStatus()
       .then((result) => {
         setConnected(result.connected);
-        if (result.loginError || statusFailed.current) {
-          setError(result.loginError);
-        }
         statusFailed.current = false;
         if (result.loginInProgress && !loginStarted) {
           setLoginStarted(true);
@@ -110,9 +104,12 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       })
       .catch((reason: unknown) => {
         console.error('Não foi possível consultar a conexão Epic.', reason);
-        statusFailed.current = true;
         setConnected(false);
-        setError(getErrorMessage(reason, 'Não foi possível consultar a conexão Epic.'));
+        // Consultada a cada troca de página; a mesma falha só precisa ser dita uma vez.
+        if (!statusFailed.current || page === 'accounts') {
+          notify('error', getErrorMessage(reason, 'Não foi possível consultar a conexão Epic.'));
+        }
+        statusFailed.current = true;
       });
   }, [page]);
 
@@ -125,8 +122,6 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       return;
     }
     setOperation('login');
-    setError(null);
-    setMessage(null);
     void window.biblioteca
       .beginEpicLogin()
       .then(() => {
@@ -135,7 +130,7 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       })
       .catch((reason: unknown) => {
         console.error('Não foi possível iniciar a conexão Epic.', reason);
-        setError(getErrorMessage(reason, 'Não foi possível iniciar a conexão Epic.'));
+        notify('error', getErrorMessage(reason, 'Não foi possível iniciar a conexão Epic.'));
       })
       .finally(() => setOperation(null));
   };
@@ -146,12 +141,11 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       ?.cancelEpicLogin()
       .then(() => {
         setLoginStarted(false);
-        setError(null);
-        setMessage('Conexão cancelada.');
+        notify('success', 'Conexão cancelada.');
       })
       .catch((reason: unknown) => {
         console.error('Não foi possível cancelar a conexão Epic.', reason);
-        setError('Não foi possível cancelar a conexão Epic.');
+        notify('error', 'Não foi possível cancelar a conexão Epic.');
       });
   };
 
@@ -165,17 +159,15 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
       return;
     }
     setOperation('disconnect');
-    setError(null);
-    setMessage(null);
     void window.biblioteca
       .disconnectEpic()
       .then(() => {
         setConnected(false);
-        setMessage('Conta desconectada. Sua biblioteca local foi preservada.');
+        notify('success', 'Conta desconectada. Sua biblioteca local foi preservada.');
       })
       .catch((reason: unknown) => {
         console.error('Não foi possível desconectar a conta Epic.', reason);
-        setError(getErrorMessage(reason, 'Não foi possível desconectar a conta Epic.'));
+        notify('error', getErrorMessage(reason, 'Não foi possível desconectar a conta Epic.'));
       })
       .finally(() => setOperation(null));
   };
@@ -183,7 +175,7 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
   const openLegendarySource = () => {
     void window.biblioteca?.openExternalLink('legendary-source').catch((reason: unknown) => {
       console.error('Não foi possível abrir o link do Legendary.', reason);
-      setError('Não foi possível abrir o link no navegador.');
+      notify('error', 'Não foi possível abrir o link no navegador.');
     });
   };
 
@@ -191,8 +183,6 @@ export function useEpicAccount(page: Page['name'], onSynced: () => void) {
     connected,
     loginStarted,
     operation,
-    message,
-    error,
     synchronize,
     connect,
     cancelLogin,

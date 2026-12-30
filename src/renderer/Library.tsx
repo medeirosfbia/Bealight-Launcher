@@ -3,6 +3,7 @@ import { Cover } from './Cover';
 import { Icon } from './icons';
 import {
   getStoreName,
+  isSteam,
   storeNames,
   type Collection,
   type Featured,
@@ -13,6 +14,7 @@ import {
   type StoreFilter,
 } from './types';
 import type { EpicAccount } from './useEpicAccount';
+import type { SteamAccount } from './useSteamAccount';
 import type { GameActions } from './useGameActions';
 
 const installationFilters: Array<{ id: InstallationFilter; label: string }> = [
@@ -53,6 +55,7 @@ interface Props {
   error: string | null;
   filter: LibraryFilter;
   account: EpicAccount;
+  steam: SteamAccount;
   actions: GameActions;
   scrollPosition: number;
   onFilter: (change: Partial<LibraryFilter>) => void;
@@ -62,7 +65,7 @@ interface Props {
 }
 
 export function Library(props: Props) {
-  const { status, games, error, filter, account, actions, onFilter } = props;
+  const { status, games, error, filter, account, steam, actions, onFilter } = props;
 
   const [featuredId, setFeaturedId] = useState<number | null>(null);
   const highlights = status?.featured ?? [];
@@ -80,15 +83,13 @@ export function Library(props: Props) {
     if (id === 'any') {
       return countGames(status.total, status.installed);
     }
-    if (id === 'steam') {
-      return 'A importação da biblioteca Steam ainda não está disponível';
-    }
+    const storeAccount = id === 'steam' ? steam : account;
     const store = status.stores.find((item) => item.id === id);
     const counts = countGames(store?.total ?? 0, store?.installed ?? 0);
-    if (account.operation === 'sync') {
+    if (storeAccount.operation === 'sync') {
       return `${counts}. Sincronizando…`;
     }
-    if (account.connected === false) {
+    if (storeAccount.connected === false) {
       return `${counts}. Conta não conectada`;
     }
     return store?.lastSync
@@ -98,9 +99,11 @@ export function Library(props: Props) {
   const countStore = (id: StoreFilter) =>
     id === 'any' ? status?.total : status?.stores.find((store) => store.id === id)?.total;
   const canLaunch = (game: Game) =>
-    account.connected === true &&
     actions.action === null &&
-    actions.getRunState(game.id) === null;
+    (isSteam(game) || (account.connected === true && actions.getRunState(game.id) === null));
+  const accounts = [account, steam];
+  const connectedAccounts = accounts.filter((item) => item.connected === true);
+  const syncing = accounts.some((item) => item.operation === 'sync');
 
   const collections = (Object.keys(collectionNames) as Collection[]).filter(
     (id) =>
@@ -117,17 +120,20 @@ export function Library(props: Props) {
     if (filter.section === 'favorites') {
       return 'Marque a estrela na capa de um jogo para guardá-lo aqui.';
     }
-    if (filter.store === 'steam') {
-      return 'A importação da biblioteca Steam ainda não está disponível. A loja já pode ser usada no menu ao lado.';
-    }
     if (filter.installation !== 'any') {
       return filter.installation === 'installed'
         ? 'Nenhum jogo deste filtro está instalado.'
         : 'Todos os jogos deste filtro estão instalados.';
     }
-    return account.connected
-      ? 'Sincronize a Epic para trazer seus jogos.'
-      : 'Conecte sua conta Epic para trazer seus jogos.';
+    if (filter.store === 'any') {
+      return connectedAccounts.length > 0
+        ? 'Sincronize para trazer seus jogos.'
+        : 'Conecte suas contas para trazer seus jogos.';
+    }
+    const name = storeNames[filter.store];
+    return (filter.store === 'steam' ? steam : account).connected
+      ? `Sincronize a ${name} para trazer seus jogos.`
+      : `Conecte sua conta ${name} em Contas para trazer seus jogos.`;
   };
 
   return (
@@ -144,19 +150,21 @@ export function Library(props: Props) {
             onChange={(event) => onFilter({ search: event.target.value })}
           />
         </label>
-        {account.connected === false ? (
+        {accounts.every((item) => item.connected === false) ? (
           <button type="button" className="secondary-button" onClick={props.onOpenAccounts}>
-            Conectar conta Epic
+            Conectar contas
           </button>
         ) : (
           <button
             type="button"
             className="secondary-button"
-            disabled={account.operation !== null || account.connected !== true}
-            onClick={() => void account.synchronize()}
+            disabled={
+              connectedAccounts.length === 0 || accounts.some((item) => item.operation !== null)
+            }
+            onClick={() => connectedAccounts.forEach((item) => void item.synchronize())}
           >
             <Icon name="sync" />
-            {account.operation === 'sync' ? 'Sincronizando…' : 'Sincronizar'}
+            {syncing ? 'Sincronizando…' : 'Sincronizar'}
           </button>
         )}
       </div>
@@ -271,9 +279,6 @@ export function Library(props: Props) {
         </div>
         <p className="store-summary">{describeStore(filter.store)}</p>
 
-        {account.message && <p className="notice success" role="status">{account.message}</p>}
-        {account.error && <p className="notice error" role="alert">{account.error}</p>}
-        {actions.error && <p className="notice error" role="alert">{actions.error}</p>}
         {error && <p className="notice error" role="alert">{error}</p>}
 
         {games === null ? (

@@ -14,6 +14,16 @@ contextBridge.exposeInMainWorld('biblioteca', {
     return () => ipcRenderer.removeListener('store:state', handler);
   },
   openExternalLink: (linkId) => ipcRenderer.invoke('app:openExternalLink', linkId),
+  onLibraryChange: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on('library:changed', handler);
+    return () => ipcRenderer.removeListener('library:changed', handler);
+  },
+  getSteamStatus: () => ipcRenderer.invoke('steam:getStatus'),
+  connectSteam: (account) => ipcRenderer.invoke('steam:connect', account),
+  syncSteamLibrary: () => ipcRenderer.invoke('steam:syncLibrary'),
+  disconnectSteam: () => ipcRenderer.invoke('steam:disconnect'),
+  openSteamGame: (gameId, action) => ipcRenderer.invoke('steam:openGame', gameId, action),
   checkEpicEngine: () => ipcRenderer.invoke('epic:checkEngine'),
   getEpicStatus: () => ipcRenderer.invoke('epic:getStatus'),
   beginEpicLogin: () => ipcRenderer.invoke('epic:beginLogin'),

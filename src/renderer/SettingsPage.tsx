@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from './errors';
+import type { Notify } from './Toasts';
 import type { Featured } from './types';
 import type { Theme } from './useTheme';
 
@@ -18,14 +19,14 @@ const featuredOptions: Array<{ id: Featured; label: string }> = [
 interface Props {
   theme: Theme;
   featured: Featured;
+  notify: Notify;
   onTheme: (theme: Theme) => void;
   onFeatured: (featured: Featured) => void;
 }
 
-export function SettingsPage({ theme, featured, onTheme, onFeatured }: Props) {
+export function SettingsPage({ theme, featured, notify, onTheme, onFeatured }: Props) {
   const [checking, setChecking] = useState(false);
   const [engine, setEngine] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,16 +38,17 @@ export function SettingsPage({ theme, featured, onTheme, onFeatured }: Props) {
 
   const checkEngine = () => {
     setChecking(true);
-    setError(null);
     void window.biblioteca
       ?.checkEpicEngine()
       .then((result) => {
         setEngine(`Versão ${result.version}, pronta para uso`);
-        setError(result.updateWarning);
+        if (result.updateWarning) {
+          notify('error', result.updateWarning);
+        }
       })
       .catch((reason: unknown) => {
         console.error('Não foi possível preparar o Legendary.', reason);
-        setError(getErrorMessage(reason, 'Não foi possível preparar o Legendary.'));
+        notify('error', getErrorMessage(reason, 'Não foi possível preparar o Legendary.'));
       })
       .finally(() => setChecking(false));
   };
@@ -108,7 +110,6 @@ export function SettingsPage({ theme, featured, onTheme, onFeatured }: Props) {
               {checking ? 'Verificando…' : 'Instalar ou verificar'}
             </button>
           </div>
-          {error && <p className="notice error" role="alert">{error}</p>}
         </article>
         <article className="panel">
           <div className="panel-title">

@@ -36,6 +36,8 @@ npm run typecheck
 - O login ocorre em uma janela isolada e temporária; o código de autorização
   é capturado no processo principal e enviado diretamente ao Legendary, sem
   passar pelo renderer ou aparecer para cópia.
+- A chave da Steam segue a mesma regra: cifrada com `safeStorage`, enviada só à Steam e
+  nunca devolvida ao renderer.
 - O `user.json` necessário ao Legendary existe somente em um diretório tmpfs
   privado durante operações; ele é removido ao concluir ou cancelar.
 
@@ -45,6 +47,14 @@ A Biblioteca reúne todas as lojas em uma lista, com os números de cada uma e f
 por loja, instalação, favoritos e conteúdo adicional. A pesquisa e os filtros
 consultam SQLite por IPC. A Epic sincroniza ao conectar a conta ou na primeira
 abertura sem histórico, e também pelo botão “Sincronizar”.
+
+## Biblioteca Steam
+
+Em Contas, a pessoa cola uma chave da API da Steam. Com ela o app lê os jogos comprados, os
+gratuitos já jogados, o tempo de jogo e a última vez. Capas e descrições vêm da loja, em
+português. O que está instalado vem dos arquivos do cliente da Steam, relidos sempre que a
+janela volta a ficar ativa. Instalar, jogar e desinstalar abrem o próprio cliente por
+endereços `steam://`. Os jogos do Family Sharing ainda não são importados.
 
 ## Lojas
 

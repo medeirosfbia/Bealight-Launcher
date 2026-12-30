@@ -26,21 +26,20 @@ const {
   isEpicAuthorizationRedirect,
   parseEpicAuthorizationResponse,
 } = require('./epic/authorization');
+const { SteamAccount, validateAccount } = require('./steam/account');
+const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./steam/library');
+const { findLocalAccount } = require('./steam/local');
 const { keepExistingProfile } = require('./profile');
 const { StoreViews } = require('./stores');
 
 let database;
 let epicSession;
 let gameMonitor;
+let steamAccount;
 const launchHistoryIds = new Map();
 let mainWindow;
 let storeViews;
 let closingEpicSession = false;
-
-// Sem os nomes do app e do Electron, que fazem alguns sites recusarem o login.
-function getBrowserUserAgent() {
-  return app.userAgentFallback.replace(/\s(?!Mozilla|AppleWebKit|Chrome|Safari)[^\s()/]+\/[^\s]+/g, '');
-}
 
 function requestEpicAuthorizationCode(signal) {
   return new Promise((resolve, reject) => {
@@ -124,7 +123,8 @@ function requestEpicAuthorizationCode(signal) {
     };
 
     signal.addEventListener('abort', onAbort, { once: true });
-    loginWindow.webContents.setUserAgent(getBrowserUserAgent());
+    // Não trocar o user agent: o Google recusa o login de quem se apresenta como Chrome
+    // sem ser, e a loja da Epic pede verificação de segurança.
     loginWindow.webContents.on('will-redirect', interceptRedirect);
     loginWindow.webContents.on('will-navigate', interceptRedirect);
     loginWindow.webContents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
@@ -311,6 +311,76 @@ function registerIpcHandlers(userDataPath) {
   });
 }
 
+function registerSteamHandlers() {
+  const home = app.getPath('home');
+  let syncing = false;
+  const synchronize = async (account) => {
+    if (syncing) {
+      throw new Error('A Steam já está sendo sincronizada.');
+    }
+    syncing = true;
+    try {
+      return await syncSteamLibrary(database, account, home);
+    } finally {
+      syncing = false;
+    }
+  };
+
+  ipcMain.handle('steam:getStatus', async () => ({
+    connected: (await steamAccount.read()) !== null,
+    localAccount: await findLocalAccount(home),
+  }));
+  // A chave só é guardada depois que a Steam a aceita.
+  ipcMain.handle('steam:connect', async (_event, input) => {
+    const account = validateAccount(input);
+    await steamAccount.assertAvailable();
+    const result = await synchronize(account);
+    await steamAccount.save(account);
+    return result;
+  });
+  ipcMain.handle('steam:syncLibrary', async () => {
+    const account = await steamAccount.read();
+    if (!account) {
+      throw new Error('Conecte a conta Steam antes de sincronizar.');
+    }
+    return synchronize(account);
+  });
+  ipcMain.handle('steam:disconnect', () => steamAccount.remove());
+  ipcMain.handle('steam:openGame', async (_event, gameId, action) => {
+    const game =
+      Number.isSafeInteger(gameId) &&
+      database
+        .prepare(`SELECT id, external_id FROM games WHERE id = ? AND platform = 'steam'`)
+        .get(gameId);
+    if (!game) {
+      throw new Error('Este jogo não está na biblioteca Steam.');
+    }
+    const url = getSteamActionUrl(action, game.external_id);
+    try {
+      await shell.openExternal(url);
+    } catch {
+      throw new Error('Não foi possível abrir a Steam. Confira se ela está instalada.');
+    }
+    if (action === 'play') {
+      database
+        .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
+        .run(game.id, new Date().toISOString());
+    }
+  });
+}
+
+async function refreshSteam() {
+  try {
+    if (database && (await refreshSteamInstalls(database, app.getPath('home')))) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('library:changed');
+      }
+    }
+  } catch (error) {
+    console.error('Não foi possível conferir os jogos instalados pela Steam.', error);
+  }
+}
+
 function getEpicGame(id) {
   if (!Number.isSafeInteger(id) || id < 1) {
     throw new TypeError('Jogo inválido.');
@@ -354,7 +424,10 @@ function createWindow() {
     },
   });
 
-  storeViews = new StoreViews(mainWindow, getBrowserUserAgent());
+  // A pessoa instala e remove jogos na Steam e volta para cá.
+  mainWindow.on('focus', () => void refreshSteam());
+
+  storeViews = new StoreViews(mainWindow);
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -385,7 +458,9 @@ if (app.requestSingleInstanceLock()) {
           .run(run.message, launchHistoryIds.get(run.gameId));
       }
     });
+    steamAccount = new SteamAccount({ userDataPath, safeStorage });
     registerIpcHandlers(userDataPath);
+    registerSteamHandlers();
     try {
       await fillPortraitCovers(database, epicSession.cacheDirectory);
     } catch (error) {

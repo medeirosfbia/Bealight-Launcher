@@ -1,6 +1,13 @@
+import { SteamPanel } from './SteamPanel';
 import type { EpicAccount } from './useEpicAccount';
+import type { SteamAccount } from './useSteamAccount';
 
-export function AccountsPage({ account }: { account: EpicAccount }) {
+interface Props {
+  account: EpicAccount;
+  steam: SteamAccount;
+}
+
+export function AccountsPage({ account, steam }: Props) {
   const { connected, loginStarted, operation } = account;
   const available = Boolean(window.biblioteca);
   return (
@@ -71,8 +78,6 @@ export function AccountsPage({ account }: { account: EpicAccount }) {
               </button>
             )}
           </div>
-          {account.message && <p className="notice success" role="status">{account.message}</p>}
-          {account.error && <p className="notice error" role="alert">{account.error}</p>}
           <div className="legal-notice">
             <p>
               Usa o Legendary, programa separado sob a licença GPL-3.0-or-later. Código-fonte:{' '}
@@ -94,13 +99,7 @@ export function AccountsPage({ account }: { account: EpicAccount }) {
             </p>
           </div>
         </article>
-        <article className="panel">
-          <div className="panel-title">
-            <h3>Steam</h3>
-            <span className="status">Ainda não disponível</span>
-          </div>
-          <p>A importação da biblioteca Steam ainda não foi feita. A loja já abre pelo menu.</p>
-        </article>
+        <SteamPanel account={steam} />
       </div>
     </>
   );

@@ -13,6 +13,10 @@ describe('external links', () => {
     );
   });
 
+  it('resolves the Steam key page', () => {
+    expect(getExternalLinkUrl('steam-api-key')).toBe('https://steamcommunity.com/dev/apikey');
+  });
+
   it.each([
     'https://github.com/legendary-gl/legendary',
     'https://example.test',

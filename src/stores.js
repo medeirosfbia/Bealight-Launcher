@@ -7,9 +7,8 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
 // Mostra as lojas dentro da janela. Cada uma roda isolada: sem preload, em sandbox e
 // com sessão própria, sem acesso ao app nem à credencial usada pelo Legendary.
 class StoreViews {
-  constructor(window, userAgent) {
+  constructor(window) {
     this.window = window;
-    this.userAgent = userAgent;
     this.views = new Map();
     this.current = null;
     // Sem a página do app, ninguém pediria para esconder a loja.
@@ -125,7 +124,6 @@ class StoreViews {
 
   // Vale para a loja e para os pop-ups que ela abrir.
   protect(contents, store, webPreferences) {
-    contents.setUserAgent(this.userAgent);
     const onlyHttps = (event) => {
       if (!parseHttps(event.url)) {
         event.preventDefault();

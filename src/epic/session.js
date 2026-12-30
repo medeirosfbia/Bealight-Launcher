@@ -17,6 +17,7 @@ const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
 const { execFile } = require('node:child_process');
 const { describeInstallFailure, parseInstallPercent } = require('./install-output');
+const { assertSecureStorage } = require('../secure-storage');
 
 const execFileAsync = promisify(execFile);
 const TMPFS_MAGIC = 0x01021994;
@@ -54,17 +55,7 @@ class LegendarySession {
   }
 
   async assertSecureStorage() {
-    if (!(await this.safeStorage.isAsyncEncryptionAvailable())) {
-      throw new Error('O armazenamento seguro do sistema não está disponível.');
-    }
-    if (this.platform === 'linux') {
-      const backend = this.safeStorage.getSelectedStorageBackend();
-      if (backend === 'basic_text' || backend === 'unknown') {
-        throw new Error(
-          'Configure GNOME Keyring ou KWallet antes de conectar a conta Epic.',
-        );
-      }
-    }
+    await assertSecureStorage(this.safeStorage, this.platform, 'Epic');
   }
 
   async getRuntimeDirectory() {

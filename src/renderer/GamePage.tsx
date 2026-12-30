@@ -3,7 +3,8 @@ import { Cover } from './Cover';
 import { EpicGameDetails } from './EpicGameDetails';
 import { Icon } from './icons';
 import { InstallDialog } from './InstallDialog';
-import { getStoreName, type Game } from './types';
+import { SteamGameDetails } from './SteamGameDetails';
+import { getStoreName, isSteam, type Game } from './types';
 import { UninstallDialog } from './UninstallDialog';
 import type { GameActions } from './useGameActions';
 
@@ -61,6 +62,18 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
               : 'Jogar'}
       </button>
     );
+
+  const favoriteButton = (
+    <button
+      type="button"
+      className="secondary-button favorite-toggle"
+      aria-pressed={game.favorite === 1}
+      onClick={() => onFavorite(game)}
+    >
+      <Icon name="star" />
+      {game.favorite === 1 ? 'Nos favoritos' : 'Favoritar'}
+    </button>
+  );
 
   return (
     <section className="game-page">
@@ -132,22 +145,33 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
                 </>
               )
             )}
-            <button
-              type="button"
-              className="secondary-button favorite-toggle"
-              aria-pressed={game.favorite === 1}
-              onClick={() => onFavorite(game)}
-            >
-              <Icon name="star" />
-              {game.favorite === 1 ? 'Nos favoritos' : 'Favoritar'}
-            </button>
+            {favoriteButton}
           </div>
         )}
         {isEpic && Boolean(game.is_dlc) && (
           <p className="notice">Conteúdo adicional: a instalação é feita pelo jogo principal.</p>
         )}
-        {!isEpic && (
-          <p className="notice">Instalar e abrir jogos da Steam ainda não está disponível.</p>
+        {isSteam(game) && (
+          <div className="game-actions">
+            <button
+              type="button"
+              className="primary-button main-action"
+              onClick={() => void actions.openSteam(game, installed ? 'play' : 'install')}
+            >
+              {installed && <Icon name="play" />}
+              {installed ? 'Jogar' : 'Instalar'}
+            </button>
+            {installed && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void actions.openSteam(game, 'uninstall')}
+              >
+                Desinstalar
+              </button>
+            )}
+            {favoriteButton}
+          </div>
         )}
         {runState === 'starting' && (
           <p className="notice" role="status">
@@ -155,7 +179,7 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
               'Na primeira vez, preparar o jogo pode levar alguns minutos.'}
           </p>
         )}
-        {action !== null && viewedAction === null && (
+        {isEpic && action !== null && viewedAction === null && (
           <p className="notice" role="status">
             Aguarde: há uma operação em andamento em {target?.title}.
           </p>
@@ -168,8 +192,6 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
             </button>
           </p>
         )}
-        {actions.error && <p className="notice error" role="alert">{actions.error}</p>}
-        {actions.message && <p className="notice success" role="status">{actions.message}</p>}
 
         {isEpic && !game.is_dlc && window.biblioteca ? (
           <EpicGameDetails
@@ -180,6 +202,8 @@ export function GamePage({ game, connected, actions, onBack, onFavorite, onOpenA
             installPath={game.install_path}
             fallbackDescription={game.description}
           />
+        ) : isSteam(game) ? (
+          <SteamGameDetails game={game} />
         ) : (
           <p className="game-description">
             {game.description ?? 'Nenhuma descrição foi fornecida pela loja.'}
