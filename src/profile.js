@@ -1,7 +1,7 @@
 const { existsSync } = require('node:fs');
 const path = require('node:path');
 
-// Nome do app antes de se chamar Faro. O Electron usa o nome para achar a pasta
+// Nome do app antes de se chamar Bealight. O Electron usa o nome para achar a pasta
 // de dados e também a chave que cifra a credencial da Epic no chaveiro do sistema.
 const PREVIOUS_NAME = 'Biblioteca Unificada';
 

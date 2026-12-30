@@ -1,7 +1,7 @@
 {
-  "name": "faro",
-  "productName": "Faro",
-  "desktopName": "faro.desktop",
+  "name": "bealight",
+  "productName": "Bealight",
+  "desktopName": "bealight.desktop",
   "version": "1.0.0",
   "private": true,
   "description": "Suas bibliotecas de jogos em um lugar só",

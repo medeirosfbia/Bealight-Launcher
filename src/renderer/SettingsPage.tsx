@@ -95,7 +95,7 @@ export function SettingsPage({ theme, featured, onTheme, onFeatured }: Props) {
             {engine && <span className="status on">{engine}</span>}
           </div>
           <p>
-            Programa que conversa com a Epic para baixar e abrir seus jogos. O Faro o baixa e
+            Programa que conversa com a Epic para baixar e abrir seus jogos. O Bealight o baixa e
             atualiza sozinho; use o botão se algo não estiver funcionando.
           </p>
           <div className="panel-actions">
@@ -112,7 +112,7 @@ export function SettingsPage({ theme, featured, onTheme, onFeatured }: Props) {
         </article>
         <article className="panel">
           <div className="panel-title">
-            <h3>Sobre o Faro</h3>
+            <h3>Sobre o Bealight</h3>
             {version && <span className="status">Versão {version}</span>}
           </div>
           <p>

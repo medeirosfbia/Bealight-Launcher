@@ -27,7 +27,7 @@ async function fetchLatestRelease(fetchImpl, platform, architecture) {
   const response = await fetchImpl(RELEASES_API, {
     headers: {
       accept: 'application/vnd.github+json',
-      'user-agent': 'Faro/1.0',
+      'user-agent': 'Bealight/1.0',
     },
     signal: AbortSignal.timeout(15000),
   });

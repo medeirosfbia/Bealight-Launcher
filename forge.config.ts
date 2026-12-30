@@ -8,8 +8,8 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 
 const config: ForgeConfig = {
   packagerConfig: {
-    name: 'Faro',
-    executableName: 'faro',
+    name: 'Bealight',
+    executableName: 'bealight',
     icon: 'src/assets/icon',
     asar: true,
   },
@@ -19,8 +19,8 @@ const config: ForgeConfig = {
     new MakerZIP({}, ['darwin']),
     new MakerDeb({
       options: {
-        name: 'faro',
-        productName: 'Faro',
+        name: 'bealight',
+        productName: 'Bealight',
         icon: 'src/assets/icon.png',
       },
     }),

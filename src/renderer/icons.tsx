@@ -22,23 +22,23 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-// A marca, um F em fita, é igual nos dois temas.
+// A marca, um B em fita, é igual nos dois temas.
 export function Logo() {
   return (
     <svg className="logo" viewBox="0 0 64 64" aria-hidden="true">
       <defs>
-        <linearGradient id="logo-fold" gradientUnits="userSpaceOnUse" x1="18" y1="54" x2="50" y2="11">
-          <stop stopColor="#9a4bf7" />
-          <stop offset="1" stopColor="#12c4fb" />
+        <linearGradient id="logo-top" gradientUnits="userSpaceOnUse" x1="14" y1="10" x2="44" y2="32">
+          <stop stopColor="#12c4fb" />
+          <stop offset="1" stopColor="#4a7bf5" />
         </linearGradient>
-        <linearGradient id="logo-arm" gradientUnits="userSpaceOnUse" x1="18" y1="34" x2="44" y2="34">
+        <linearGradient id="logo-bottom" gradientUnits="userSpaceOnUse" x1="44" y1="32" x2="14" y2="54">
           <stop stopColor="#4a48c8" />
-          <stop offset="1" stopColor="#8a4bf5" />
+          <stop offset="1" stopColor="#9a4bf7" />
         </linearGradient>
       </defs>
-      <g fill="none" strokeWidth="13" strokeLinecap="round">
-        <path stroke="url(#logo-arm)" d="M20 33h20" />
-        <path stroke="url(#logo-fold)" d="M18 53V21a10 10 0 0 1 10-10h20" />
+      <g fill="none" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="url(#logo-bottom)" d="M28 32h9a10.5 10.5 0 0 1 0 21H15V32" />
+        <path stroke="url(#logo-top)" d="M15 32V11h19a10.5 10.5 0 0 1 0 21h-6" />
       </g>
     </svg>
   );
