@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const { mkdirSync } = require('node:fs');
 const { dirname } = require('node:path');
+const { CATEGORIES, addLabels } = require('./categories');
 const { groupGames } = require('./game-groups');
 
 const migrations = [
@@ -124,6 +125,32 @@ const migrations = [
     version: 6,
     statements: ['ALTER TABLE games ADD COLUMN skip_suggestion INTEGER NOT NULL DEFAULT 0'],
   },
+  {
+    // Etiquetas da Steam, de onde saem as categorias, e as coleções que a pessoa cria.
+    version: 7,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS game_catalog (
+        game_id INTEGER PRIMARY KEY,
+        steam_app_id INTEGER,
+        tags_json TEXT NOT NULL,
+        players_json TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        FOREIGN KEY (game_id) REFERENCES games(id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS collections (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS collection_games (
+        collection_id INTEGER NOT NULL,
+        game_id INTEGER NOT NULL,
+        PRIMARY KEY (collection_id, game_id),
+        FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE,
+        FOREIGN KEY (game_id) REFERENCES games(id)
+      )`,
+    ],
+  },
 ];
 
 const gameSections = new Set([
@@ -192,6 +219,7 @@ function listGames(database, input) {
   }
 
   const { section = 'all', store = 'any', search = '', installation = 'any' } = input;
+  const { category = null, collection = null } = input;
   if (typeof section !== 'string' || !gameSections.has(section)) {
     throw new TypeError('Filtro de biblioteca inválido');
   }
@@ -203,6 +231,12 @@ function listGames(database, input) {
   }
   if (typeof installation !== 'string' || !installationFilters.has(installation)) {
     throw new TypeError('Filtro de instalação inválido');
+  }
+  if (category !== null && !CATEGORIES.some(({ id }) => id === category)) {
+    throw new TypeError('Categoria inválida');
+  }
+  if (collection !== null && !Number.isSafeInteger(collection)) {
+    throw new TypeError('Coleção inválida');
   }
 
   const conditions = [LISTED];
@@ -261,7 +295,13 @@ function listGames(database, input) {
       games.push(withCopies(game, copies));
     }
   }
-  return games.sort((first, second) => first.title.localeCompare(second.title, 'pt-BR'));
+  return addLabels(database, games)
+    .filter(
+      (game) =>
+        (category === null || game.categories.includes(category)) &&
+        (collection === null || game.collections.includes(collection)),
+    )
+    .sort((first, second) => first.title.localeCompare(second.title, 'pt-BR'));
 }
 
 // Números mostrados na biblioteca. Conteúdos adicionais não contam como jogos.
@@ -340,7 +380,7 @@ function listFeaturedGames(database, featured, groups) {
       highlights.set(copies, { ...withCopies(game, copies), last_launched_at });
     }
   }
-  return [...highlights.values()].slice(0, 6);
+  return addLabels(database, [...highlights.values()].slice(0, 6));
 }
 
 function setMark(database, column, gameId, marked) {

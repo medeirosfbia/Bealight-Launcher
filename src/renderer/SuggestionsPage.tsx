@@ -3,8 +3,9 @@ import { formatSize } from './format';
 import type { GameDialog } from './GameDialogs';
 import type { OpenMenu } from './GameMenu';
 import { Icon } from './icons';
+import { LabelSelect } from './LabelSelect';
 import { describePlay, type Situation } from './suggestions';
-import { describeStores, isSteam, type Game, type StorageInfo } from './types';
+import { describeStores, isSteam, type Game, type Labels, type StorageInfo } from './types';
 import type { GameActions } from './useGameActions';
 import type { Suggestions } from './useSuggestions';
 
@@ -16,6 +17,7 @@ const situations: Array<{ id: Situation; label: string }> = [
 
 interface Props {
   suggestions: Suggestions;
+  labels: Labels | null;
   sizes: StorageInfo['sizes'];
   freeSpace: number | null;
   connected: boolean | null;
@@ -105,6 +107,12 @@ export function SuggestionsPage(props: Props) {
             Biblioteca toda
           </button>
         </div>
+        <LabelSelect
+          labels={props.labels}
+          value={filter}
+          onChange={suggestions.changeFilter}
+          withHistory={false}
+        />
       </div>
 
       {main && (

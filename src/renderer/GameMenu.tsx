@@ -20,6 +20,7 @@ interface Props {
   onOpen: (game: Game) => void;
   onFavorite: (game: Game) => void;
   onSkipSuggestion: (game: Game) => void;
+  onCollections: (game: Game) => void;
   onDialog: (dialog: GameDialog) => void;
   onClose: () => void;
 }
@@ -183,6 +184,7 @@ export function GameMenu(props: Props) {
       ...(game.is_dlc
         ? []
         : [
+            { label: 'Coleções…', onSelect: () => props.onCollections(game) },
             {
               label: game.skip_suggestion === 1 ? 'Voltar a sugerir' : 'Não sugerir mais',
               onSelect: () => props.onSkipSuggestion(game),

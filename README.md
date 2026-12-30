@@ -92,6 +92,18 @@ Heroic. A Epic não o informa, então um jogo aberto só pelo
 programa dela aparece como "sem registro". "Não sugerir mais" tira um jogo dali, e a página ou o
 menu dele desfaz.
 
+## Categorias e coleções
+
+As categorias são automáticas e aparecem em "Coleções", na biblioteca, na página do jogo e em
+"O que jogar". O gênero vem das etiquetas da comunidade da Steam, e o "com quem jogar", dos modos
+que o estúdio informa (`src/categories.js`). Os jogos de outras lojas são procurados pelo nome no
+catálogo público da Steam (`src/catalog.js`): só o nome do jogo é enviado, sem conta nem chave, uma
+vez por jogo. Quem não é encontrado fica em "Sem gênero" e é procurado de novo depois de 30 dias.
+"Seu histórico" sai do tempo de jogo guardado no computador.
+
+As coleções são criadas pela pessoa e ficam só no banco local (`src/collections.js`). Excluir uma
+coleção não mexe nos jogos.
+
 ## Armazenamento
 
 A barra no fim do menu mostra o espaço livre e abre a lista dos jogos por tamanho. Ali se

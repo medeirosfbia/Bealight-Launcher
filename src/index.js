@@ -19,6 +19,14 @@ const {
   setFavorite,
   setSkipSuggestion,
 } = require('./database');
+const { updateCatalog } = require('./catalog');
+const {
+  createCollection,
+  deleteCollection,
+  listLabels,
+  renameCollection,
+  setInCollection,
+} = require('./collections');
 const { getExternalLinkUrl } = require('./external-links');
 const { getEpicGameDetails, getEpicGameSize } = require('./epic/details');
 const {
@@ -78,6 +86,10 @@ let mainWindow;
 let storeViews;
 let closingEpicSession = false;
 let refreshingInstalls = false;
+let updatingCatalog = false;
+let catalogRetryAt = 0;
+
+const CATALOG_RETRY_MS = 10 * 60 * 1000;
 
 function requestEpicAuthorizationCode(signal) {
   return new Promise((resolve, reject) => {
@@ -211,6 +223,16 @@ function registerIpcHandlers(userDataPath) {
   );
   ipcMain.handle('library:setSkipSuggestion', (_event, gameId, skip) =>
     setSkipSuggestion(database, gameId, skip),
+  );
+  ipcMain.handle('collections:list', () => ({
+    ...listLabels(database),
+    updating: updatingCatalog,
+  }));
+  ipcMain.handle('collections:create', (_event, name) => createCollection(database, name));
+  ipcMain.handle('collections:rename', (_event, id, name) => renameCollection(database, id, name));
+  ipcMain.handle('collections:delete', (_event, id) => deleteCollection(database, id));
+  ipcMain.handle('collections:setGame', (_event, id, gameId, included) =>
+    setInCollection(database, id, gameId, included),
   );
   ipcMain.handle('store:show', (_event, storeId, bounds) => storeViews.show(storeId, bounds));
   ipcMain.handle('store:hide', () => storeViews.hide());
@@ -396,6 +418,7 @@ function registerSteamHandlers() {
       return await syncSteamLibrary(database, account, home);
     } finally {
       syncing = false;
+      void refreshCatalog();
     }
   };
 
@@ -480,7 +503,37 @@ async function synchronizeEpic() {
   } catch (error) {
     console.error('Não foi possível conferir os jogos instalados pelo Heroic.', error);
   }
+  void refreshCatalog();
   return result;
+}
+
+function notifyLibraryChange() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('library:changed');
+  }
+}
+
+// Classifica os jogos que ainda não têm categoria. Sem conexão, tenta de novo mais tarde.
+async function refreshCatalog() {
+  if (!database || updatingCatalog || Date.now() < catalogRetryAt) {
+    return;
+  }
+  updatingCatalog = true;
+  let changed = true;
+  try {
+    changed = await updateCatalog(database, {
+      isClosed: () => !database,
+      onStart: notifyLibraryChange,
+    });
+  } catch (error) {
+    catalogRetryAt = Date.now() + CATALOG_RETRY_MS;
+    console.error('Não foi possível classificar todos os jogos.', error);
+  } finally {
+    updatingCatalog = false;
+  }
+  if (changed) {
+    notifyLibraryChange();
+  }
 }
 
 // Confere o que outros programas instalaram ou removeram enquanto a janela estava inativa.
@@ -508,12 +561,13 @@ async function refreshInstalls() {
     for (const { reason } of results.filter((result) => result.status === 'rejected')) {
       console.error('Não foi possível conferir os jogos instalados por outro programa.', reason);
     }
-    if (results.some((result) => result.value) && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('library:changed');
+    if (results.some((result) => result.value)) {
+      notifyLibraryChange();
     }
   } finally {
     refreshingInstalls = false;
   }
+  void refreshCatalog();
 }
 
 function getEpicGame(id) {

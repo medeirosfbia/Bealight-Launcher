@@ -2,14 +2,18 @@ import { useLayoutEffect, useState } from 'react';
 import { Cover } from './Cover';
 import type { OpenMenu } from './GameMenu';
 import { describeSize } from './format';
+import { LabelSelect } from './LabelSelect';
 import { Icon } from './icons';
 import {
   describeStores,
+  NO_LABEL,
   storeNames,
   type Collection,
   type Featured,
   type Game,
+  type GameCollection,
   type InstallationFilter,
+  type Labels,
   type LibraryFilter,
   type LibraryStatus,
   type StorageInfo,
@@ -60,6 +64,9 @@ interface Props {
   steam: SteamAccount;
   actions: GameActions;
   sizes: StorageInfo['sizes'];
+  labels: Labels | null;
+  onEditCollection: (kind: 'rename' | 'delete', collection: GameCollection) => void;
+  onOpenCollections: () => void;
   scrollPosition: number;
   onFilter: (change: Partial<LibraryFilter>) => void;
   onOpen: (game: Game) => void;
@@ -113,22 +120,31 @@ export function Library(props: Props) {
   if (filter.store === 'external' || countStore('external')) {
     storeTabs.push(['external', 'Outros']);
   }
+  const collection = props.labels?.collections.find(({ id }) => id === filter.collection);
+  const label =
+    collection ?? props.labels?.categories.find(({ id }) => id === filter.category) ?? null;
   const canLaunch = (game: Game) => actions.canLaunch(game, account.connected);
   const accounts = [account, steam];
   const connectedAccounts = accounts.filter((item) => item.connected === true);
   const syncing = accounts.some((item) => item.operation === 'sync');
 
-  const collections = (Object.keys(collectionNames) as Collection[]).filter(
-    (id) =>
-      id === 'games' ||
-      id === 'favorites' ||
-      id === filter.section ||
-      (status?.collections[id] ?? 0) > 0,
-  );
+  const sections = (Object.keys(collectionNames) as Collection[])
+    .filter(
+      (id) =>
+        id !== 'games' &&
+        (id === 'favorites' || id === filter.section || (status?.collections[id] ?? 0) > 0),
+    )
+    .map((id) => ({ id, name: collectionNames[id] }));
 
   const describeEmpty = (): string => {
     if (filter.search) {
       return `Nada encontrado para “${filter.search}”. Confira o nome ou limpe os filtros.`;
+    }
+    if (filter.collection !== null) {
+      return 'Para adicionar, clique com o botão direito em um jogo e escolha “Coleções…”.';
+    }
+    if (filter.category !== null) {
+      return 'Nenhum jogo desta categoria combina com os outros filtros.';
     }
     if (filter.section === 'favorites') {
       return 'Marque a estrela na capa de um jogo para guardá-lo aqui.';
@@ -185,7 +201,43 @@ export function Library(props: Props) {
         )}
       </div>
 
-      {featured && !filter.search && (
+      {label && (
+        <header className="label-header">
+          <button type="button" className="link-button" onClick={props.onOpenCollections}>
+            Coleções
+          </button>
+          <h2>{label.name}</h2>
+          <div>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => onFilter(NO_LABEL)}
+            >
+              Ver todos os jogos
+            </button>
+            {collection && (
+              <>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => props.onEditCollection('rename', collection)}
+                >
+                  Renomear
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => props.onEditCollection('delete', collection)}
+                >
+                  Excluir
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+      )}
+
+      {featured && !filter.search && !label && (
         <section
           className="featured"
           aria-label="Destaque"
@@ -286,19 +338,22 @@ export function Library(props: Props) {
               </button>
             ))}
           </div>
-          <select
-            aria-label="Mostrar"
-            value={filter.section}
-            onChange={(event) => onFilter({ section: event.target.value as Collection })}
-          >
-            {collections.map((id) => (
-              <option key={id} value={id}>
-                {collectionNames[id]}
-              </option>
-            ))}
-          </select>
+          <LabelSelect
+            labels={props.labels}
+            value={filter}
+            section={filter.section}
+            sections={sections}
+            onChange={onFilter}
+          />
         </div>
-        <p className="store-summary">{describeStore(filter.store)}</p>
+        <p className="store-summary">
+          {label && games
+            ? `${countGames(
+                games.length,
+                games.filter((game) => game.installed === 1).length,
+              )} neste filtro`
+            : describeStore(filter.store)}
+        </p>
 
         {error && <p className="notice error" role="alert">{error}</p>}
 

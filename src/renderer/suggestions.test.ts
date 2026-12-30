@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { describePlay, drawSuggestions } from './suggestions';
-import type { Game } from './types';
+import { NO_LABEL, type Game } from './types';
 
 const now = Date.parse('2026-12-30T12:00:00Z');
 let nextId = 1;
@@ -13,6 +13,8 @@ function createGame(title: string, change: Partial<Game> = {}): Game {
     installed: 1,
     favorite: 0,
     skip_suggestion: 0,
+    categories: [],
+    collections: [],
     playtime_minutes: 0,
     last_played_at: null,
     last_launched_at: null,
@@ -35,7 +37,7 @@ const skipped = createGame('Pulado', { skip_suggestion: 1 });
 const games = [unplayed, old, current, remote, skipped, createGame('Jogo (Beta)')];
 
 const draw = (situation: 'any' | 'new' | 'resume', installedOnly: boolean) =>
-  drawSuggestions(games, { situation, installedOnly }, () => 0.5, now).map((game) => game.title);
+  drawSuggestions(games, { ...NO_LABEL, situation, installedOnly }, () => 0.5, now).map((game) => game.title);
 
 it('respeita a situação, a instalação e o que a pessoa não quer ver', () => {
   expect(draw('new', true)).toEqual(['Novo']);
@@ -45,11 +47,28 @@ it('respeita a situação, a instalação e o que a pessoa não quer ver', () =>
   expect(draw('any', true)).toEqual(['Novo', 'Antigo', 'Atual']);
 });
 
+it('sugere só dentro da categoria ou da coleção escolhida', () => {
+  const puzzle = createGame('Enigma', { categories: ['puzzle'] });
+  const picked = createGame('Escolhido', { collections: [7] });
+  const drawIn = (label: object) =>
+    drawSuggestions([unplayed, puzzle, picked], {
+      ...NO_LABEL,
+      situation: 'any',
+      installedOnly: true,
+      ...label,
+    }).map((game) => game.title);
+
+  expect(drawIn({ category: 'puzzle' })).toEqual(['Enigma']);
+  expect(drawIn({ collection: 7 })).toEqual(['Escolhido']);
+});
+
 it('considera o que foi jogado em qualquer cópia', () => {
   const epic = createGame('Duplo', { platform: 'epic', playtime_minutes: null });
   const game = { ...epic, copies: [...epic.copies, ...old.copies] };
 
-  expect(drawSuggestions([game], { situation: 'new', installedOnly: true })).toEqual([]);
+  expect(
+    drawSuggestions([game], { ...NO_LABEL, situation: 'new', installedOnly: true }),
+  ).toEqual([]);
   expect(describePlay(game, now)).toBe('Você jogou 6,7 h, a última vez há 6 meses');
 });
 

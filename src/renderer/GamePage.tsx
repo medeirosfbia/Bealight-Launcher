@@ -5,7 +5,7 @@ import type { GameDialog } from './GameDialogs';
 import { formatSize, getSizeFacts } from './format';
 import { Icon } from './icons';
 import { SteamGameDetails } from './SteamGameDetails';
-import { getStoreName, isSteam, type Game, type GameCopy, type GameSize } from './types';
+import { getStoreName, isSteam, type Game, type GameCopy, type GameSize, type LabelFilter, type Labels } from './types';
 import type { GameActions } from './useGameActions';
 
 interface Props {
@@ -18,7 +18,10 @@ interface Props {
   onCopy: (copy: GameCopy) => void;
   onBack: () => void;
   onFavorite: (game: Game) => void;
+  labels: Labels | null;
   onSkipSuggestion: (game: Game) => void;
+  onCollections: (game: Game) => void;
+  onLabel: (label: Partial<LabelFilter>) => void;
   onOpenAccounts: () => void;
   onDialog: (dialog: GameDialog) => void;
 }
@@ -83,16 +86,34 @@ export function GamePage(props: Props) {
     );
 
   const favoriteButton = (
-    <button
-      type="button"
-      className="secondary-button favorite-toggle"
-      aria-pressed={game.favorite === 1}
-      onClick={() => onFavorite(game)}
-    >
-      <Icon name="star" />
-      {game.favorite === 1 ? 'Nos favoritos' : 'Favoritar'}
-    </button>
+    <>
+      <button
+        type="button"
+        className="secondary-button favorite-toggle"
+        aria-pressed={game.favorite === 1}
+        onClick={() => onFavorite(game)}
+      >
+        <Icon name="star" />
+        {game.favorite === 1 ? 'Nos favoritos' : 'Favoritar'}
+      </button>
+      {!game.is_dlc && (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => props.onCollections(game)}
+        >
+          <Icon name="collections" />
+          Coleções
+        </button>
+      )}
+    </>
   );
+  const ownCollections =
+    props.labels?.collections.filter(({ id }) => game.collections.includes(id)) ?? [];
+  const storeCategories =
+    props.labels?.categories.filter(
+      ({ id, group }) => group !== 'history' && id !== 'none' && game.categories.includes(id),
+    ) ?? [];
 
   return (
     <section className="game-page">
@@ -122,6 +143,25 @@ export function GamePage(props: Props) {
             </p>
             <h2>{game.title}</h2>
             {installed && <p className="installed-mark">{installedMark}</p>}
+            {ownCollections.length + storeCategories.length > 0 && (
+              <div className="game-labels" role="group" aria-label="Coleções e categorias">
+                {ownCollections.map(({ id, name }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="own"
+                    onClick={() => props.onLabel({ collection: id })}
+                  >
+                    {name}
+                  </button>
+                ))}
+                {storeCategories.map(({ id, name }) => (
+                  <button key={id} type="button" onClick={() => props.onLabel({ category: id })}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

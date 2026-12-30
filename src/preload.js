@@ -4,6 +4,12 @@ contextBridge.exposeInMainWorld('biblioteca', {
   getStatus: (featured) => ipcRenderer.invoke('library:getStatus', featured),
   listGames: (filter) => ipcRenderer.invoke('library:listGames', filter),
   setFavorite: (gameId, favorite) => ipcRenderer.invoke('library:setFavorite', gameId, favorite),
+  listLabels: () => ipcRenderer.invoke('collections:list'),
+  createCollection: (name) => ipcRenderer.invoke('collections:create', name),
+  renameCollection: (id, name) => ipcRenderer.invoke('collections:rename', id, name),
+  deleteCollection: (id) => ipcRenderer.invoke('collections:delete', id),
+  setInCollection: (id, gameId, included) =>
+    ipcRenderer.invoke('collections:setGame', id, gameId, included),
   setSkipSuggestion: (gameId, skip) =>
     ipcRenderer.invoke('library:setSkipSuggestion', gameId, skip),
   getStorage: () => ipcRenderer.invoke('storage:get'),

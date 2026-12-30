@@ -12,7 +12,7 @@ interface Props {
 }
 
 interface ItemProps {
-  icon?: 'library' | 'dice' | 'account' | 'settings';
+  icon?: 'library' | 'dice' | 'collections' | 'account' | 'settings';
   label: string;
   active: boolean;
   onClick: () => void;
@@ -55,6 +55,12 @@ export function Sidebar({ page, actions, disk, onNavigate }: Props) {
           label="O que jogar"
           active={page.name === 'suggestions'}
           onClick={() => onNavigate({ name: 'suggestions' })}
+        />
+        <Item
+          icon="collections"
+          label="Coleções"
+          active={page.name === 'collections'}
+          onClick={() => onNavigate({ name: 'collections' })}
         />
         <div className="nav-group" role="group" aria-labelledby="nav-stores">
           <p id="nav-stores">

@@ -69,14 +69,14 @@ function mapStoreItem(item) {
   };
 }
 
-async function requestStoreItems(appIds, fetchImpl) {
+async function requestStoreItems(appIds, dataRequest, fetchImpl) {
   const url = new URL('/IStoreBrowseService/GetItems/v1/', API);
   url.searchParams.set(
     'input_json',
     JSON.stringify({
       ids: appIds.map((appid) => ({ appid })),
       context: { language: 'brazilian', country_code: 'BR' },
-      data_request: { include_assets: true, include_basic_info: true },
+      data_request: dataRequest,
     }),
   );
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -96,7 +96,9 @@ async function getStoreItems(appIds, fetchImpl = fetch) {
   const found = new Map();
   let failed = false;
   const results = await Promise.allSettled(
-    batches.map((batch) => requestStoreItems(batch, fetchImpl)),
+    batches.map((batch) =>
+      requestStoreItems(batch, { include_assets: true, include_basic_info: true }, fetchImpl),
+    ),
   );
   for (const result of results) {
     if (result.status === 'rejected') {
@@ -111,4 +113,36 @@ async function getStoreItems(appIds, fetchImpl = fetch) {
   return { items: found, failed };
 }
 
-module.exports = { getOwnedGames, getStoreItems };
+// Etiquetas da comunidade, com os votos, e os modos de jogo de cada item.
+async function getStoreTags(appIds, fetchImpl = fetch) {
+  const items = await requestStoreItems(
+    appIds,
+    { include_tag_count: 20, include_categories: true },
+    fetchImpl,
+  );
+  return new Map(
+    items.map((item) => [
+      item.appid,
+      {
+        tags: (item.tags ?? []).map(({ tagid, weight }) => [tagid, weight]),
+        players: item.categories?.supported_player_categoryids ?? [],
+      },
+    ]),
+  );
+}
+
+// Busca pública da loja: só o nome do jogo é enviado, sem a conta da pessoa.
+async function searchStore(term, fetchImpl = fetch) {
+  const url = new URL('https://store.steampowered.com/api/storesearch/');
+  url.search = new URLSearchParams({ term, l: 'english', cc: 'US' }).toString();
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) {
+    throw new Error(`A busca da Steam respondeu com o código ${response.status}.`);
+  }
+  const items = (await response.json())?.items;
+  return (Array.isArray(items) ? items : []).filter(
+    (item) => Number.isSafeInteger(item?.id) && typeof item.name === 'string',
+  );
+}
+
+module.exports = { getOwnedGames, getStoreItems, getStoreTags, searchStore };

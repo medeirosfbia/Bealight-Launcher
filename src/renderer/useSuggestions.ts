@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { drawSuggestions, type SuggestionFilter } from './suggestions';
-import type { Game } from './types';
+import { NO_LABEL, type Game } from './types';
 
 export const SUGGESTIONS_SHOWN = 4;
 
@@ -8,7 +8,11 @@ export type Suggestions = ReturnType<typeof useSuggestions>;
 
 // Fica fora da página para a sugestão continuar lá quando a pessoa volta da ficha do jogo.
 export function useSuggestions(active: boolean, refresh: number) {
-  const [filter, setFilter] = useState<SuggestionFilter>({ situation: 'any', installedOnly: true });
+  const [filter, setFilter] = useState<SuggestionFilter>({
+    situation: 'any',
+    installedOnly: true,
+    ...NO_LABEL,
+  });
   const [games, setGames] = useState<Game[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [order, setOrder] = useState<number[] | null>(null);

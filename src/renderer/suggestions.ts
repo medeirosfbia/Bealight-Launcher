@@ -1,9 +1,9 @@
 import { formatPlaytime } from './format';
-import { isSteam, type Game } from './types';
+import { isSteam, type Game, type LabelFilter } from './types';
 
 export type Situation = 'any' | 'new' | 'resume';
 
-export interface SuggestionFilter {
+export interface SuggestionFilter extends LabelFilter {
   situation: Situation;
   installedOnly: boolean;
 }
@@ -25,12 +25,15 @@ export function getPlay(game: Game) {
   return { minutes, lastPlayedAt, played: minutes > 0 || lastPlayedAt !== null };
 }
 
-function getWeight(game: Game, { situation, installedOnly }: SuggestionFilter, now: number) {
+function getWeight(game: Game, filter: SuggestionFilter, now: number) {
+  const { situation, installedOnly, category, collection } = filter;
   const { played, lastPlayedAt } = getPlay(game);
   const recent = lastPlayedAt !== null && now - Date.parse(lastPlayedAt) < RECENT_MS;
   if (
     game.skip_suggestion === 1 ||
     TEST_VERSION.test(game.title) ||
+    (category !== null && !game.categories.includes(category)) ||
+    (collection !== null && !game.collections.includes(collection)) ||
     (installedOnly && game.installed !== 1) ||
     (situation === 'new' && played) ||
     (situation === 'resume' && (!played || recent))

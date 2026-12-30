@@ -16,6 +16,7 @@ export type Page =
   | { name: 'game' }
   | { name: 'store'; store: StoreId }
   | { name: 'suggestions' }
+  | { name: 'collections' }
   | { name: 'storage' }
   | { name: 'accounts' }
   | { name: 'settings' };
@@ -60,7 +61,37 @@ export interface LibraryStatus {
   collections: Record<Exclude<Collection, 'games'>, number>;
 }
 
-export interface LibraryFilter {
+// Uma categoria automática ou uma coleção da pessoa; no máximo uma por vez.
+export interface LabelFilter {
+  category: string | null;
+  collection: number | null;
+}
+
+export const NO_LABEL: LabelFilter = { category: null, collection: null };
+
+export interface GameCollection {
+  id: number;
+  name: string;
+  count: number;
+  covers: string[];
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  group: 'genre' | 'players' | 'history';
+  count: number;
+  covers: string[];
+}
+
+export interface Labels {
+  collections: GameCollection[];
+  categories: Category[];
+  // A classificação dos jogos novos ainda está em andamento.
+  updating: boolean;
+}
+
+export interface LibraryFilter extends LabelFilter {
   section: Collection;
   store: StoreFilter;
   installation: InstallationFilter;
@@ -89,6 +120,8 @@ export interface Game {
   // Última vez que o jogo foi aberto por este app.
   last_launched_at: string | null;
   access_types: string | null;
+  categories: string[];
+  collections: number[];
   // Todas as cópias do jogo nas lojas, incluindo esta.
   copies: GameCopy[];
 }
@@ -175,6 +208,11 @@ declare global {
       getStatus: (featured: Featured) => Promise<LibraryStatus>;
       listGames: (filter: Partial<LibraryFilter>) => Promise<Game[]>;
       setFavorite: (gameId: number, favorite: boolean) => Promise<void>;
+      listLabels: () => Promise<Labels>;
+      createCollection: (name: string) => Promise<number>;
+      renameCollection: (id: number, name: string) => Promise<void>;
+      deleteCollection: (id: number) => Promise<void>;
+      setInCollection: (id: number, gameId: number, included: boolean) => Promise<void>;
       setSkipSuggestion: (gameId: number, skip: boolean) => Promise<void>;
       getStorage: () => Promise<StorageInfo>;
       openGameFolder: (gameId: number) => Promise<void>;

@@ -2,6 +2,8 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/hanken-grotesk/wght.css';
 import { AccountsPage } from './AccountsPage';
+import { CollectionDialog, type CollectionDialogTarget } from './CollectionDialog';
+import { CollectionsPage } from './CollectionsPage';
 import { GameDialogs, type GameDialog } from './GameDialogs';
 import { GameMenu, type MenuTarget, type OpenMenu } from './GameMenu';
 import { GameNotice } from './GameNotice';
@@ -12,7 +14,16 @@ import { Sidebar } from './Sidebar';
 import { StoragePage } from './StoragePage';
 import { StorePage } from './StorePage';
 import { Toasts, useToasts } from './Toasts';
-import type { Featured, Game, LibraryFilter, LibraryStatus, Page } from './types';
+import {
+  NO_LABEL,
+  type Featured,
+  type Game,
+  type LabelFilter,
+  type LibraryFilter,
+  type LibraryStatus,
+  type Page,
+} from './types';
+import { useLabels } from './useLabels';
 import { useEpicAccount } from './useEpicAccount';
 import { useGameActions } from './useGameActions';
 import { useSteamAccount } from './useSteamAccount';
@@ -43,6 +54,7 @@ function App() {
     store: 'any',
     installation: 'any',
     search: '',
+    ...NO_LABEL,
   });
   const [status, setStatus] = useState<LibraryStatus | null>(null);
   const [games, setGames] = useState<Game[] | null>(null);
@@ -50,12 +62,14 @@ function App() {
   const [refresh, setRefresh] = useState(0);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const [collectionDialog, setCollectionDialog] = useState<CollectionDialogTarget | null>(null);
   const [dialog, setDialog] = useState<GameDialog | null>(null);
   // A página do jogo volta para onde a pessoa estava.
   const [origin, setOrigin] = useState<'library' | 'storage' | 'suggestions'>('library');
   const libraryScroll = useRef(0);
   const storage = useStorage(refresh, notify);
 
+  const labels = useLabels(refresh);
   const suggestions = useSuggestions(page.name === 'suggestions', refresh);
 
   const reloadLibrary = () => setRefresh((current) => current + 1);
@@ -107,26 +121,24 @@ function App() {
     };
   }, [filter, featured, refresh]);
 
-  // Um jogo instalado ou removido por outro programa muda também a página que está aberta.
-  useEffect(
-    () =>
-      window.biblioteca?.onLibraryChange(() => {
-        reloadLibrary();
-        void window.biblioteca
-          ?.listGames({})
-          .then((list) =>
-            setSelectedGame((game) => {
-              const updated = list.find((item) => item.copies.some(({ id }) => id === game?.id));
-              const copy = updated?.copies.find(({ id }) => id === game?.id);
-              return updated && copy ? { ...copy, copies: updated.copies } : game;
-            }),
-          )
-          .catch((error: unknown) => {
-            console.error('Não foi possível atualizar o jogo aberto.', error);
-          });
-      }),
-    [],
-  );
+  // O que muda fora da página do jogo, como outro programa instalar, vale também para ela.
+  const reloadAll = () => {
+    reloadLibrary();
+    void window.biblioteca
+      ?.listGames({})
+      .then((list) =>
+        setSelectedGame((game) => {
+          const updated = list.find((item) => item.copies.some(({ id }) => id === game?.id));
+          const copy = updated?.copies.find(({ id }) => id === game?.id);
+          return updated && copy ? { ...copy, copies: updated.copies } : game;
+        }),
+      )
+      .catch((error: unknown) => {
+        console.error('Não foi possível atualizar o jogo aberto.', error);
+      });
+  };
+
+  useEffect(() => window.biblioteca?.onLibraryChange(reloadAll), []);
 
   const navigate = (next: Page) => {
     if (page.name === 'library') {
@@ -136,6 +148,21 @@ function App() {
     if (next.name !== 'library') {
       window.scrollTo(0, 0);
     }
+  };
+
+  const openLabel = (label: Partial<LabelFilter>) => {
+    // Começa com todos os jogos dela, sem os filtros que estavam na biblioteca.
+    setFilter({
+      section: 'games',
+      store: 'any',
+      installation: 'any',
+      search: '',
+      ...NO_LABEL,
+      ...label,
+    });
+    libraryScroll.current = 0;
+    setPage({ name: 'library' });
+    window.scrollTo(0, 0);
   };
 
   const openGame = (game: Game) => {
@@ -215,7 +242,16 @@ function App() {
         page={page}
         actions={actions}
         disk={disk}
-        onNavigate={navigate}
+        onNavigate={(next) => {
+          if (next.name === 'library') {
+            setFilter((current) =>
+              current.category === null && current.collection === null
+                ? current
+                : { ...current, ...NO_LABEL },
+            );
+          }
+          navigate(next);
+        }}
       />
       <main className={`content ${page.name}`}>
         {page.name === 'library' && (
@@ -229,6 +265,9 @@ function App() {
             steam={steam}
             actions={actions}
             sizes={sizes}
+            labels={labels}
+            onEditCollection={(kind, collection) => setCollectionDialog({ kind, collection })}
+            onOpenCollections={() => navigate({ name: 'collections' })}
             scrollPosition={libraryScroll.current}
             onFilter={(change) => setFilter((current) => ({ ...current, ...change }))}
             onOpen={openGame}
@@ -248,7 +287,10 @@ function App() {
             backLabel={originLabels[origin]}
             onBack={() => navigate({ name: origin })}
             onFavorite={toggleFavorite}
+            labels={labels}
             onSkipSuggestion={toggleSkipSuggestion}
+            onCollections={(game) => setCollectionDialog({ kind: 'game', game })}
+            onLabel={openLabel}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
             onDialog={setDialog}
           />
@@ -256,6 +298,7 @@ function App() {
         {page.name === 'suggestions' && (
           <SuggestionsPage
             suggestions={suggestions}
+            labels={labels}
             sizes={sizes}
             freeSpace={disk?.free ?? null}
             connected={account.connected}
@@ -264,6 +307,13 @@ function App() {
             onSkip={toggleSkipSuggestion}
             onDialog={setDialog}
             onMenu={openMenu}
+          />
+        )}
+        {page.name === 'collections' && (
+          <CollectionsPage
+            labels={labels}
+            onOpen={openLabel}
+            onCreate={() => setCollectionDialog({ kind: 'create' })}
           />
         )}
         {page.name === 'storage' && (
@@ -315,8 +365,23 @@ function App() {
           onOpen={openGame}
           onFavorite={toggleFavorite}
           onSkipSuggestion={toggleSkipSuggestion}
+          onCollections={(game) => setCollectionDialog({ kind: 'game', game })}
           onDialog={setDialog}
           onClose={() => setMenu(null)}
+        />
+      )}
+      {collectionDialog && (
+        <CollectionDialog
+          target={collectionDialog}
+          labels={labels}
+          onChange={reloadAll}
+          onDeleted={(id) => {
+            if (filter.collection === id) {
+              setFilter((current) => ({ ...current, ...NO_LABEL }));
+              navigate({ name: 'collections' });
+            }
+          }}
+          onClose={() => setCollectionDialog(null)}
         />
       )}
       {dialog && (
