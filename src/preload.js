@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld('biblioteca', {
   installEpicGame: (gameId, choice) => ipcRenderer.invoke('epic:installGame', gameId, choice),
   getEpicUninstallOptions: (gameId) => ipcRenderer.invoke('epic:getUninstallOptions', gameId),
   uninstallEpicGame: (gameId, choice) => ipcRenderer.invoke('epic:uninstallGame', gameId, choice),
+  getRunningEpicGames: () => ipcRenderer.invoke('epic:getRunningGames'),
+  stopEpicGame: (gameId) => ipcRenderer.invoke('epic:stopGame', gameId),
+  openEpicGameLog: (gameId) => ipcRenderer.invoke('epic:openGameLog', gameId),
+  onEpicGameRun: (listener) => {
+    const handler = (_event, run) => listener(run);
+    ipcRenderer.on('epic:gameRun', handler);
+    return () => ipcRenderer.removeListener('epic:gameRun', handler);
+  },
   launchEpicGame: (gameId) => ipcRenderer.invoke('epic:launchGame', gameId),
   cancelEpicGameOperation: () => ipcRenderer.invoke('epic:cancelGameOperation'),
   onEpicGameProgress: (listener) => {

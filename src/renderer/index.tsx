@@ -7,6 +7,7 @@ import {
   type EpicGameSize,
 } from './EpicGameDetails';
 import { getErrorMessage } from './errors';
+import { GameNotice, type GameRun } from './GameNotice';
 import {
   InstallDialog,
   type InstallChoice,
@@ -93,6 +94,14 @@ const sectionTitles: Record<LibrarySection, string> = {
   game: 'Jogo',
 };
 
+type InstallationFilter = 'any' | 'installed' | 'not-installed';
+
+const installationFilters: Array<{ id: InstallationFilter; label: string }> = [
+  { id: 'any', label: 'Todos' },
+  { id: 'installed', label: 'Instalados' },
+  { id: 'not-installed', label: 'Não instalados' },
+];
+
 const sectionFilters: Partial<Record<LibrarySection, string>> = {
   all: 'all',
   steam: 'steam',
@@ -110,6 +119,7 @@ declare global {
       listGames: (filter: {
         section: string;
         search: string;
+        installation?: InstallationFilter;
       }) => Promise<Game[]>;
       openExternalLink: (linkId: 'legendary-source') => Promise<void>;
       checkEpicEngine: () => Promise<{
@@ -135,6 +145,10 @@ declare global {
       getEpicUninstallOptions: (gameId: number) => Promise<UninstallOptions>;
       uninstallEpicGame: (gameId: number, choice: UninstallChoice) =>
         Promise<{ cancelled: boolean; warnings: string[] }>;
+      getRunningEpicGames: () => Promise<GameRun[]>;
+      stopEpicGame: (gameId: number) => Promise<void>;
+      openEpicGameLog: (gameId: number) => Promise<void>;
+      onEpicGameRun: (listener: (run: GameRun) => void) => () => void;
       launchEpicGame: (gameId: number) => Promise<{ cancelled: boolean }>;
       cancelEpicGameOperation: () => Promise<void>;
       onEpicGameProgress: (
@@ -151,6 +165,7 @@ function App() {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [search, setSearch] = useState('');
+  const [installation, setInstallation] = useState<InstallationFilter>('any');
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [loadingGames, setLoadingGames] = useState(false);
   const [checkingEpicEngine, setCheckingEpicEngine] = useState(false);
@@ -166,10 +181,15 @@ function App() {
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [previousSection, setPreviousSection] = useState<LibrarySection>('all');
   const [gameAction, setGameAction] = useState<'install' | 'launch' | 'uninstall' | null>(null);
+  const [gameActionTarget, setGameActionTarget] = useState<{ id: number; title: string } | null>(null);
   const [gameProgress, setGameProgress] = useState<number | null>(null);
   const [gameActionError, setGameActionError] = useState<string | null>(null);
   const [gameActionMessage, setGameActionMessage] = useState<string | null>(null);
   const [gameDialog, setGameDialog] = useState<'install' | 'settings' | 'uninstall' | null>(null);
+  const [gameRuns, setGameRuns] = useState<Record<number, GameRun>>({});
+  const [gameNotice, setGameNotice] = useState<GameRun | null>(null);
+  const viewedGameId = useRef<number | null>(null);
+  viewedGameId.current = section === 'game' ? selectedGame?.id ?? null : null;
   const loginMonitor = useRef(0);
   const initialEpicSync = useRef(false);
 
@@ -206,14 +226,14 @@ function App() {
     setLoadingGames(true);
     setLibraryError(null);
     void window.biblioteca
-      .listGames({ section: filter, search })
+      .listGames({ section: filter, search, installation })
       .then(setGames)
       .catch((error: unknown) => {
         console.error('Não foi possível carregar os jogos.', error);
         setLibraryError('Não foi possível carregar esta lista de jogos.');
       })
       .finally(() => setLoadingGames(false));
-  }, [section, search, libraryRefresh]);
+  }, [section, search, installation, libraryRefresh]);
 
   const showEpicDetails =
     Boolean(window.biblioteca) &&
@@ -354,49 +374,105 @@ function App() {
     if (!window.biblioteca) {
       return;
     }
-    return window.biblioteca.onEpicGameProgress(({ gameId, percent }) => {
-      if (selectedGame?.id === gameId) {
-        setGameProgress(percent);
-      }
+    // Só há uma operação por vez, então o progresso é sempre o do jogo em andamento.
+    return window.biblioteca.onEpicGameProgress(({ percent }) => setGameProgress(percent));
+  }, []);
+
+  useEffect(() => {
+    if (!window.biblioteca) {
+      return;
+    }
+    const unsubscribe = window.biblioteca.onEpicGameRun((run) => {
+      setGameRuns((current) => ({ ...current, [run.gameId]: run }));
+      setGameNotice((current) => {
+        if (run.message) {
+          return run;
+        }
+        return run.state === 'ended' && current?.gameId === run.gameId ? null : current;
+      });
     });
-  }, [selectedGame?.id]);
+    void window.biblioteca
+      .getRunningEpicGames()
+      .then((runs) =>
+        setGameRuns((current) => ({
+          ...Object.fromEntries(runs.map((run) => [run.gameId, run])),
+          ...current,
+        })),
+      )
+      .catch((error: unknown) => {
+        console.error('Não foi possível consultar os jogos abertos.', error);
+      });
+    return unsubscribe;
+  }, []);
+
+  const stopGame = (gameId: number) => {
+    void window.biblioteca?.stopEpicGame(gameId).catch((error: unknown) => {
+      console.error('Não foi possível encerrar o jogo.', error);
+      setGameActionError(getErrorMessage(error, 'Não foi possível encerrar o jogo.'));
+    });
+  };
+
+  const openGameLog = (gameId: number) => {
+    void window.biblioteca?.openEpicGameLog(gameId).catch((error: unknown) => {
+      console.error('Não foi possível abrir o log do jogo.', error);
+      setGameActionError(getErrorMessage(error, 'Não foi possível abrir o log do jogo.'));
+    });
+  };
+
+  // A pessoa pode abrir outro jogo durante a operação; nesse caso, o aviso diz de
+  // qual jogo se trata.
+  const describeFor = (target: { id: number; title: string }, message: string) =>
+    viewedGameId.current === target.id ? message : `${target.title}: ${message}`;
 
   const runGameAction = async (installChoice?: InstallChoice) => {
     const action = installChoice ? 'install' : 'launch';
     if (!window.biblioteca || !selectedGame) {
       return;
     }
+    const target = selectedGame;
     setGameAction(action);
+    setGameActionTarget(target);
     setGameProgress(null);
     setGameActionError(null);
     setGameActionMessage(null);
+    if (!installChoice) {
+      setGameNotice(null);
+    }
     try {
       const result = installChoice
-        ? await window.biblioteca.installEpicGame(selectedGame.id, installChoice)
-        : await window.biblioteca.launchEpicGame(selectedGame.id);
+        ? await window.biblioteca.installEpicGame(target.id, installChoice)
+        : await window.biblioteca.launchEpicGame(target.id);
       if (result.cancelled) {
         setGameActionMessage(
-          'Instalação cancelada. Ao instalar de novo, o download continua de onde parou.',
+          describeFor(
+            target,
+            'Instalação cancelada. Ao instalar de novo, o download continua de onde parou.',
+          ),
         );
       } else {
         setGameActionMessage(
           action === 'launch'
-            ? 'O jogo está abrindo. Na primeira vez, o preparo do Wine pode levar alguns minutos.'
-            : 'warning' in result && typeof result.warning === 'string'
-              ? result.warning
-              : 'Jogo instalado.',
+            ? null
+            : describeFor(
+                target,
+                'warning' in result && typeof result.warning === 'string'
+                  ? result.warning
+                  : 'Jogo instalado.',
+              ),
         );
         setLibraryRefresh((current) => current + 1);
         if (action === 'install') {
-          setSelectedGame((game) => game ? { ...game, installed: 1 } : game);
+          setSelectedGame((game) =>
+            game?.id === target.id ? { ...game, installed: 1 } : game,
+          );
           try {
             const updatedGames = await window.biblioteca.listGames({
               section: 'epic',
               search: '',
             });
-            const updatedGame = updatedGames.find((game) => game.id === selectedGame.id);
+            const updatedGame = updatedGames.find((game) => game.id === target.id);
             if (updatedGame) {
-              setSelectedGame(updatedGame);
+              setSelectedGame((game) => (game?.id === target.id ? updatedGame : game));
             }
           } catch (error) {
             console.error('Não foi possível recarregar os detalhes do jogo instalado.', error);
@@ -411,10 +487,11 @@ function App() {
     } catch (error) {
       console.error(`Não foi possível ${action === 'install' ? 'instalar' : 'iniciar'} o jogo.`, error);
       setGameActionError(
-        getErrorMessage(error, 'A operação do jogo falhou.'),
+        describeFor(target, getErrorMessage(error, 'A operação do jogo falhou.')),
       );
     } finally {
       setGameAction(null);
+      setGameActionTarget(null);
       setGameProgress(null);
     }
   };
@@ -423,29 +500,41 @@ function App() {
     if (!window.biblioteca || !selectedGame) {
       return;
     }
-    const { id } = selectedGame;
+    const target = selectedGame;
     setGameAction('uninstall');
+    setGameActionTarget(target);
     setGameActionError(null);
     setGameActionMessage(null);
     try {
-      const result = await window.biblioteca.uninstallEpicGame(id, choice);
+      const result = await window.biblioteca.uninstallEpicGame(target.id, choice);
       if (result.cancelled) {
-        setGameActionMessage('Desinstalação cancelada.');
+        setGameActionMessage(describeFor(target, 'Desinstalação cancelada.'));
         return;
       }
       setSelectedGame((game) =>
-        game?.id === id ? { ...game, installed: 0, install_path: null } : game,
+        game?.id === target.id ? { ...game, installed: 0, install_path: null } : game,
       );
-      setGameActionMessage(['Jogo desinstalado.', ...result.warnings].join(' '));
+      setGameActionMessage(
+        describeFor(target, ['Jogo desinstalado.', ...result.warnings].join(' ')),
+      );
       setLibraryRefresh((current) => current + 1);
       setStatus(await window.biblioteca.getStatus());
     } catch (error) {
       console.error('Não foi possível desinstalar o jogo.', error);
-      setGameActionError(getErrorMessage(error, 'Não foi possível desinstalar o jogo.'));
+      setGameActionError(
+        describeFor(target, getErrorMessage(error, 'Não foi possível desinstalar o jogo.')),
+      );
     } finally {
       setGameAction(null);
+      setGameActionTarget(null);
     }
   };
+
+  // Operação em andamento no jogo aberto; em outro jogo, só bloqueia os botões.
+  const viewedRun = selectedGame ? gameRuns[selectedGame.id] : undefined;
+  const viewedRunState =
+    viewedRun?.state === 'starting' || viewedRun?.state === 'running' ? viewedRun.state : null;
+  const viewedAction = gameActionTarget?.id === selectedGame?.id ? gameAction : null;
 
   return (
     <main className="shell">
@@ -460,6 +549,7 @@ function App() {
               onClick={() => {
                 setSection(item.id);
                 setSearch('');
+                setInstallation('any');
               }}
             >
               {item.label}
@@ -530,6 +620,20 @@ function App() {
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
+              {section !== 'installed' && (
+                <div className="filter-group" role="group" aria-label="Filtrar por instalação">
+                  {installationFilters.map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      aria-pressed={installation === filter.id}
+                      onClick={() => setInstallation(filter.id)}
+                    >
+                      {filter.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 className="secondary-button refresh-button"
                 disabled={
@@ -568,7 +672,10 @@ function App() {
             ) : games.length > 0 ? (
               <div className="game-grid">
                 {games.map((game) => (
-                  <article className="game-card" key={game.id}>
+                  <article
+                    className={`game-card ${game.installed === 1 ? 'installed' : ''}`.trim()}
+                    key={game.id}
+                  >
                     <button
                       className="game-card-open"
                       onClick={() => {
@@ -584,6 +691,9 @@ function App() {
                         widths={[320, 480, 640, 960]}
                         sizes="340px"
                       />
+                      {game.installed === 1 && (
+                        <span className="installed-badge">Instalado</span>
+                      )}
                       <div className="game-card-details">
                         <h3>{game.title}</h3>
                         <span>{game.platform}</span>
@@ -598,6 +708,10 @@ function App() {
                 <p>
                   {search
                     ? 'Não encontramos jogos com esse nome.'
+                    : installation !== 'any'
+                      ? installation === 'installed'
+                        ? 'Nenhum jogo desta seção está instalado.'
+                        : 'Todos os jogos desta seção estão instalados.'
                     : section === 'epic'
                       ? epicConnected === true
                         ? epicMessage?.startsWith('Sincronização concluída')
@@ -645,66 +759,102 @@ function App() {
                       <p className="integration-status">Conteúdo adicional: instalação pelo jogo principal.</p>
                     ) : (
                       <div className="game-actions">
-                        <button
-                          className="secondary-button"
-                          disabled={
-                            epicConnected !== true ||
-                            gameAction !== null ||
-                            selectedGame.installed === 1
-                          }
-                          onClick={() => setGameDialog('install')}
-                        >
-                          {gameAction === 'install'
-                            ? gameProgress === null
-                              ? 'Preparando instalação…'
-                              : `Instalando… ${Math.round(gameProgress)}%`
-                            : selectedGame.installed === 1
-                              ? 'Instalado'
-                              : 'Instalar'}
-                        </button>
-                        <button
-                          className="secondary-button"
-                          disabled={
-                            epicConnected !== true ||
-                            gameAction !== null ||
-                            selectedGame.installed !== 1
-                          }
-                          onClick={() => void runGameAction()}
-                        >
-                          {gameAction === 'launch' ? 'Iniciando…' : 'Jogar'}
-                        </button>
-                        {selectedGame.installed === 1 && (
-                          <button
-                            className="secondary-button"
-                            disabled={gameAction !== null}
-                            onClick={() => setGameDialog('settings')}
+                        {viewedAction === 'install' ? (
+                          <div
+                            className="install-progress"
+                            role="progressbar"
+                            aria-label="Progresso da instalação"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={gameProgress ?? undefined}
                           >
-                            Opções do Wine
-                          </button>
-                        )}
-                        {selectedGame.installed === 1 && (
+                            <span
+                              className="install-progress-bar"
+                              style={{ width: `${gameProgress ?? 0}%` }}
+                            />
+                            <span className="install-progress-label">
+                              {gameProgress === null
+                                ? 'Preparando instalação…'
+                                : `Instalando… ${Math.round(gameProgress)}%`}
+                            </span>
+                          </div>
+                        ) : (
                           <button
-                            className="secondary-button"
-                            disabled={gameAction !== null}
-                            onClick={() => setGameDialog('uninstall')}
-                          >
-                            {gameAction === 'uninstall' ? 'Desinstalando…' : 'Desinstalar'}
-                          </button>
-                        )}
-                        {gameAction === 'install' && (
-                          <button
-                            className="secondary-button"
+                            className={`primary-button main-action ${
+                              selectedGame.installed === 1 ? 'play' : ''
+                            }`.trim()}
+                            disabled={
+                              epicConnected !== true ||
+                              gameAction !== null ||
+                              viewedRunState !== null
+                            }
                             onClick={() => {
-                              void window.biblioteca?.cancelEpicGameOperation().catch((error: unknown) => {
-                                console.error('Não foi possível cancelar a instalação.', error);
-                                setGameActionError('Não foi possível cancelar a instalação.');
-                              });
+                              if (selectedGame.installed === 1) {
+                                void runGameAction();
+                              } else {
+                                setGameDialog('install');
+                              }
                             }}
                           >
-                            Cancelar instalação
+                            {selectedGame.installed !== 1
+                              ? 'Instalar'
+                              : viewedRunState === 'running'
+                                ? 'Em execução'
+                                : viewedRunState === 'starting' || viewedAction === 'launch'
+                                  ? 'Abrindo…'
+                                  : 'Jogar'}
                           </button>
                         )}
+                        <div className="minor-actions">
+                          {viewedAction === 'install' ? (
+                            <button
+                              className="minor-button"
+                              onClick={() => {
+                                void window.biblioteca?.cancelEpicGameOperation().catch((error: unknown) => {
+                                  console.error('Não foi possível cancelar a instalação.', error);
+                                  setGameActionError('Não foi possível cancelar a instalação.');
+                                });
+                              }}
+                            >
+                              Cancelar instalação
+                            </button>
+                          ) : viewedRunState !== null ? (
+                            <button
+                              className="minor-button"
+                              onClick={() => stopGame(selectedGame.id)}
+                            >
+                              Encerrar jogo
+                            </button>
+                          ) : selectedGame.installed === 1 && (
+                            <>
+                              <button
+                                className="minor-button"
+                                disabled={gameAction !== null}
+                                onClick={() => setGameDialog('settings')}
+                              >
+                                Opções do Wine
+                              </button>
+                              <button
+                                className="minor-button"
+                                disabled={gameAction !== null}
+                                onClick={() => setGameDialog('uninstall')}
+                              >
+                                {viewedAction === 'uninstall' ? 'Desinstalando…' : 'Desinstalar'}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
+                    )}
+                    {viewedRunState === 'starting' && (
+                      <p className="game-action-message" role="status">
+                        {viewedRun?.step ?? 'Na primeira vez, preparar o jogo pode levar alguns minutos.'}
+                      </p>
+                    )}
+                    {gameAction !== null && viewedAction === null && (
+                      <p className="game-action-message" role="status">
+                        Aguarde: há uma operação em andamento em {gameActionTarget?.title}.
+                      </p>
                     )}
                     {epicConnected === false && (
                       <p className="integration-error">Conecte sua conta Epic em Configurações para instalar ou iniciar jogos.</p>
@@ -960,6 +1110,17 @@ function App() {
           </section>
         )}
       </section>
+      {gameNotice && (
+        <GameNotice
+          run={gameNotice}
+          onStop={() => {
+            setGameNotice(null);
+            stopGame(gameNotice.gameId);
+          }}
+          onOpenLog={() => openGameLog(gameNotice.gameId)}
+          onClose={() => setGameNotice(null)}
+        />
+      )}
     </main>
   );
 }

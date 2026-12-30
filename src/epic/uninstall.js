@@ -1,6 +1,7 @@
-const { lstat, readFile, readdir, rm, rmdir } = require('node:fs/promises');
+const { lstat, rm, rmdir } = require('node:fs/promises');
 const path = require('node:path');
 const { getDefaultPrefix, getInstallOptions, getSharedPrefix } = require('./install-options');
+const { findProcessesByEnv } = require('./processes');
 
 // Tudo o que o Wine, o Proton e o umu criam na raiz de um prefixo. Só estes itens
 // são apagados: a pasta escolhida pode guardar outros arquivos da pessoa.
@@ -92,32 +93,14 @@ async function removePrefix(prefix) {
 }
 
 async function isPrefixInUse(prefix) {
-  let processes;
-  try {
-    processes = (await readdir('/proc')).filter((name) => /^\d+$/.test(name));
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return false;
-    }
-    throw error;
-  }
-  const checks = processes.map(async (pid) => {
-    try {
-      const environment = await readFile(`/proc/${pid}/environ`, 'utf8');
-      const value = environment
-        .split('\0')
-        .find((variable) => variable.startsWith('WINEPREFIX='))
-        ?.slice('WINEPREFIX='.length);
-      return Boolean(value) && isInside(prefix, value);
-    } catch {
-      // Processos de outros usuários ou que acabaram de terminar.
-      return false;
-    }
-  });
-  return (await Promise.all(checks)).includes(true);
+  const pids = await findProcessesByEnv(
+    'WINEPREFIX',
+    (value) => value !== '' && isInside(prefix, value),
+  );
+  return pids.length > 0;
 }
 
-async function uninstallEpicGame(database, session, home, game, choice) {
+async function uninstallEpicGame(database, session, home, game, choice, logPath) {
   if (!game.installed) {
     throw new Error('Este jogo não está instalado.');
   }
@@ -168,6 +151,9 @@ async function uninstallEpicGame(database, session, home, game, choice) {
   }
   if (choice?.removeSettings === true) {
     database.prepare('DELETE FROM epic_game_settings WHERE game_id = ?').run(game.id);
+    if (logPath) {
+      await rm(logPath, { force: true });
+    }
   }
   return { cancelled: false, warnings };
 }

@@ -73,6 +73,25 @@ describe('library game filters', () => {
     }
   });
 
+  it('combines the installation filter with the section', () => {
+    const database = createDatabase();
+    const titles = (filter: object) =>
+      listGames(database, filter).map((game: { title: string }) => game.title);
+    try {
+      expect(titles({ section: 'steam', installation: 'installed' })).toEqual([
+        'Installed favorite',
+      ]);
+      // Sem informação de instalação, o jogo conta como não instalado.
+      expect(titles({ section: 'steam', installation: 'not-installed' })).toEqual([
+        '100% Orange Juice',
+        'Family game',
+      ]);
+      expect(() => titles({ installation: 'other' })).toThrow('Filtro de instalação inválido');
+    } finally {
+      database.close();
+    }
+  });
+
   it('rejects an unknown filter instead of silently returning another section', () => {
     const database = createDatabase();
     try {

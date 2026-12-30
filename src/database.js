@@ -121,17 +121,22 @@ const gameSections = new Set([
   'favorites',
 ]);
 
+const installationFilters = new Set(['any', 'installed', 'not-installed']);
+
 function listGames(database, input) {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new TypeError('Parâmetros inválidos');
   }
 
-  const { section = 'all', search = '' } = input;
+  const { section = 'all', search = '', installation = 'any' } = input;
   if (typeof section !== 'string' || !gameSections.has(section)) {
     throw new TypeError('Filtro de biblioteca inválido');
   }
   if (typeof search !== 'string' || search.length > 120) {
     throw new TypeError('Pesquisa inválida');
+  }
+  if (typeof installation !== 'string' || !installationFilters.has(installation)) {
+    throw new TypeError('Filtro de instalação inválido');
   }
 
   const conditions = [];
@@ -154,6 +159,12 @@ function listGames(database, input) {
     conditions.push('g.installed = 1');
   } else if (section === 'favorites') {
     conditions.push('g.favorite = 1');
+  }
+
+  if (installation !== 'any') {
+    conditions.push(
+      installation === 'installed' ? 'g.installed = 1' : 'COALESCE(g.installed, 0) = 0',
+    );
   }
 
   if (search.trim()) {

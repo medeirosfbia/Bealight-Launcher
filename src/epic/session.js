@@ -434,13 +434,13 @@ class LegendarySession {
     }
   }
 
-  async runCommands(commands) {
+  async runCommands(commands, options = {}) {
     await this.waitForCommands();
     if (this.busy) {
       throw new Error('Outra operação Epic já está em andamento.');
     }
     this.busy = true;
-    const operation = this.executeCommands(commands);
+    const operation = this.executeCommands(commands, options);
     this.commandOperation = operation;
     try {
       return await operation;
@@ -452,7 +452,7 @@ class LegendarySession {
     }
   }
 
-  async executeCommands(commands) {
+  async executeCommands(commands, { readResult, describeFailure }) {
     let profilePath;
     let commandError;
     try {
@@ -476,25 +476,31 @@ class LegendarySession {
         }
       }
       await this.storeCredentialsFromProfile(profilePath);
+      const stdout = outputs.map((result) => result.stdout);
+      const result =
+        readResult && !commandError ? await readResult(stdout, profilePath) : stdout;
       await this.persistNonSecretCache(profilePath);
       if (commandError) {
+        if (describeFailure) {
+          throw new Error(describeFailure(commandError.error.stderr ?? ''));
+        }
         throw new Error(
           `O Legendary falhou ao executar ${commandError.command} (código ${commandError.error.code ?? 'desconhecido'}).`,
         );
       }
-      return outputs.map((result) => result.stdout);
+      return result;
     } finally {
       await this.cleanupProfile(profilePath);
     }
   }
 
-  async runGameCommand(args, reportProgress, extraEnv = {}) {
+  async runGameCommand(args, reportProgress) {
     if (this.activeGameOperation) {
       throw new Error('Outra operação Epic já está em andamento.');
     }
     const state = { child: null, cancelled: false, ownsProcessGroup: false };
     this.activeGameOperation = state;
-    const operation = this.startGameCommand(args, reportProgress, state, extraEnv);
+    const operation = this.startGameCommand(args, reportProgress, state);
     this.gameOperation = operation;
     try {
       return await operation;
@@ -504,7 +510,7 @@ class LegendarySession {
     }
   }
 
-  async startGameCommand(args, reportProgress, state, extraEnv) {
+  async startGameCommand(args, reportProgress, state) {
     await this.waitForCommands();
     if (state.cancelled) {
       return { cancelled: true };
@@ -514,29 +520,28 @@ class LegendarySession {
     }
     this.busy = true;
     try {
-      return await this.executeGameCommand(args, reportProgress, state, extraEnv);
+      return await this.executeGameCommand(args, reportProgress, state);
     } finally {
       this.busy = false;
     }
   }
 
-  async executeGameCommand(args, reportProgress, state, extraEnv) {
+  async executeGameCommand(args, reportProgress, state) {
     let profilePath;
     try {
       // Desinstalar é uma operação local e funciona sem conta conectada.
-      const restoreCredentials = args[0] !== 'uninstall';
-      profilePath = await this.prepareProfile({ restoreCredentials });
+      const isInstall = args[0] === 'install';
+      profilePath = await this.prepareProfile({ restoreCredentials: isInstall });
       const binaryPath = await this.getBinaryPath();
       if (state.cancelled) {
         return { cancelled: true };
       }
-      const isInstall = args[0] === 'install';
       // O download roda em processos filhos do Legendary. Um grupo próprio permite
       // interromper todos eles, como o Ctrl+C faz no terminal.
       state.ownsProcessGroup = isInstall && this.platform !== 'win32';
       const child = spawn(binaryPath, args, {
         cwd: profilePath,
-        env: { ...process.env, ...extraEnv, LEGENDARY_CONFIG_PATH: profilePath },
+        env: { ...process.env, LEGENDARY_CONFIG_PATH: profilePath },
         stdio: isInstall ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'ignore'],
         detached: state.ownsProcessGroup,
         windowsHide: true,
@@ -585,12 +590,8 @@ class LegendarySession {
         if (!succeeded || !(await this.isInstalled(profilePath, args[1]))) {
           throw new Error(describeInstallFailure(output));
         }
-      } else if (args[0] === 'uninstall') {
-        if (!succeeded || (await this.isInstalled(profilePath, args[1]))) {
-          throw new Error('Não foi possível desinstalar o jogo Epic.');
-        }
-      } else if (!succeeded) {
-        throw new Error('Não foi possível iniciar o jogo Epic.');
+      } else if (!succeeded || (await this.isInstalled(profilePath, args[1]))) {
+        throw new Error('Não foi possível desinstalar o jogo Epic.');
       }
       return { cancelled: false };
     } finally {

@@ -85,7 +85,7 @@ export function UninstallDialog({ game, onClose, onUninstall }: Props) {
             onChange={(event) => setRemoveSettings(event.target.checked)}
           />
           <span>
-            Apagar as configurações deste jogo
+            Apagar as configurações e o log deste jogo
             <small>Esquece o prefixo e a versão do Proton escolhidos.</small>
           </span>
         </label>

@@ -74,9 +74,28 @@ describe('Epic install options', () => {
       protonPath,
     });
     await expect(getLaunchCommand(database, home, game, 'linux')).resolves.toEqual({
-      args: ['launch', 'app', '--no-wine', '--wrapper', 'umu-run'],
+      args: ['launch', 'app', '--json', '--no-wine', '--wrapper', 'umu-run'],
       env: { WINEPREFIX: winePrefix, PROTONPATH: protonPath, GAMEID: 'umu-default', STORE: 'egs' },
     });
+  });
+
+  it('identifies the game for umu fixes when the list knows it', async () => {
+    const list = path.join(
+      home,
+      '.local/share/Steam/compatibilitytools.d/GE-Proton10/protonfixes/umu-database.csv',
+    );
+    addExecutable(path.join(list, '../../proton'));
+    addExecutable(list);
+    writeFileSync(
+      list,
+      'TITLE,STORE,CODENAME,UMU_ID\nOther,gog,App,umu-1\n"Game, The",egs,App,umu-42,g,,\n',
+    );
+    const launch = await getLaunchCommand(database, home, game, 'linux');
+    expect(launch.env.GAMEID).toBe('umu-42');
+    const unknown = { ...game, external_id: 'unknown' };
+    expect((await getLaunchCommand(database, home, unknown, 'linux')).env.GAMEID).toBe(
+      'umu-default',
+    );
   });
 
   it('rejects relative folders and unknown Proton paths', async () => {

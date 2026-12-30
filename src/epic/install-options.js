@@ -186,21 +186,49 @@ async function saveGameSettings(database, home, game, input) {
     .run(game.id, winePrefix, protonPath);
 }
 
+// A lista do umu liga o código da Epic ao identificador usado pelas correções do
+// Proton. As versões GE e UMU trazem uma cópia dela.
+async function findUmuId(appName, protonPath, protonVersions) {
+  const candidates = [protonPath, ...protonVersions.map((version) => version.path)];
+  for (const candidate of new Set(candidates.filter(Boolean))) {
+    let list;
+    try {
+      list = await readFile(path.join(candidate, 'protonfixes', 'umu-database.csv'), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        continue;
+      }
+      throw error;
+    }
+    const match = [...list.matchAll(/,egs,([^,\r\n]+),(umu-[\w.-]+)/gi)].find(
+      ([, codename]) => codename.trim().toLowerCase() === appName.toLowerCase(),
+    );
+    if (match) {
+      return match[2];
+    }
+  }
+  return 'umu-default';
+}
+
 async function getLaunchCommand(database, home, game, platform = process.platform) {
-  const args = ['launch', game.external_id];
+  const args = ['launch', game.external_id, '--json'];
   if (platform !== 'linux') {
     return { args, env: {} };
   }
   if (!(await findUmu())) {
     throw new Error('Instale o umu-launcher (umu-run) para jogar títulos de Windows no Linux.');
   }
-  const { winePrefix, protonPath } = await getInstallOptions(database, home, game);
+  const { winePrefix, protonPath, protonVersions } = await getInstallOptions(
+    database,
+    home,
+    game,
+  );
   await mkdir(winePrefix, { recursive: true });
   return {
     args: [...args, '--no-wine', '--wrapper', 'umu-run'],
     env: {
       WINEPREFIX: winePrefix,
-      GAMEID: 'umu-default',
+      GAMEID: await findUmuId(game.external_id, protonPath, protonVersions),
       STORE: 'egs',
       ...(protonPath ? { PROTONPATH: protonPath } : {}),
     },

@@ -76,6 +76,19 @@ histórico; também oferece atualização manual.
   prefixo do Wine e a versão do Proton (as do Steam e do Heroic são detectadas).
   No Linux, os jogos abrem com o `umu-run`, do umu-launcher, que precisa estar
   instalado no sistema.
+- Ao jogar, o Legendary só fornece os parâmetros, e o app abre o jogo. O
+  identificador do umu vem da lista incluída no Proton (GE ou UMU). Em jogos com
+  verificação de posse, o comprovante fica em tmpfs, é liberado apenas para o
+  contêiner do Proton e é apagado quando o jogo fecha.
+- Alguns jogos precisam de componentes que o Wine não traz completos, como o
+  `d3dcompiler_47`. Antes de abrir o jogo, o app consulta a
+  [lista de correções do projeto Heroic](https://github.com/Heroic-Games-Launcher/known-fixes)
+  (baixada inteira e guardada por um dia) e instala no prefixo o que faltar com o
+  winetricks do Proton GE ou UMU. Só os nomes de componentes da lista são usados.
+- O app acompanha cada jogo aberto por um log próprio, em `epic/logs`. Se o jogo
+  mostrar uma caixa de erro nos primeiros 90 segundos, ele é encerrado e a
+  mensagem aparece no app. As janelas de preparo e de depuração do Proton e o
+  relator de falhas da Unity ficam ocultos.
 - A opção “Desconectar neste dispositivo” remove somente a credencial local
   cifrada para permitir testar novamente o login; jogos sincronizados e
   histórico local são preservados.

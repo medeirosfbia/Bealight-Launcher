@@ -13,6 +13,9 @@ const {
   saveGameSettings,
   saveInstallDirectory,
 } = require('./epic/install-options');
+const { getGameComponents } = require('./epic/game-fixes');
+const { GameMonitor } = require('./epic/game-monitor');
+const { launchEpicGame } = require('./epic/launch');
 const { getUninstallOptions, uninstallEpicGame } = require('./epic/uninstall');
 const { ensureLegendary } = require('./epic/legendary');
 const { LegendarySession } = require('./epic/session');
@@ -25,6 +28,8 @@ const {
 
 let database;
 let epicSession;
+let gameMonitor;
+const launchHistoryIds = new Map();
 let mainWindow;
 let closingEpicSession = false;
 
@@ -273,21 +278,40 @@ function registerIpcHandlers(userDataPath) {
     getUninstallOptions(database, app.getPath('home'), getEpicGame(gameId)),
   );
   ipcMain.handle('epic:uninstallGame', (_event, gameId, choice) =>
-    uninstallEpicGame(database, epicSession, app.getPath('home'), getEpicGame(gameId), choice),
+    uninstallEpicGame(
+      database,
+      epicSession,
+      app.getPath('home'),
+      getEpicGame(gameId),
+      choice,
+      gameMonitor.getLogPath(gameId),
+    ),
   );
+  ipcMain.handle('epic:getRunningGames', () => gameMonitor.list());
+  ipcMain.handle('epic:stopGame', (_event, gameId) => gameMonitor.stop(gameId));
+  ipcMain.handle('epic:openGameLog', async (_event, gameId) => {
+    const failure = await shell.openPath(gameMonitor.getLogPath(getEpicGame(gameId).id));
+    if (failure) {
+      throw new Error('Não foi possível abrir o log do jogo.');
+    }
+  });
   ipcMain.handle('epic:launchGame', async (_event, gameId) => {
     const game = getEpicGame(gameId);
     if (!game.installed) {
       throw new Error('Instale o jogo antes de iniciá-lo.');
     }
-    const { args, env } = await getLaunchCommand(database, app.getPath('home'), game);
-    const result = await epicSession.runGameCommand(args, () => {}, env);
-    if (!result.cancelled) {
-      database
-        .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
-        .run(game.id, new Date().toISOString());
-    }
-    return result;
+    await launchEpicGame(epicSession, gameMonitor, game, async () => ({
+      ...(await getLaunchCommand(database, app.getPath('home'), game)),
+      components:
+        process.platform === 'linux'
+          ? await getGameComponents(userDataPath, game.external_id)
+          : [],
+    }));
+    const launch = database
+      .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
+      .run(game.id, new Date().toISOString());
+    launchHistoryIds.set(game.id, launch.lastInsertRowid);
+    return { cancelled: false };
   });
 }
 
@@ -346,6 +370,17 @@ if (app.requestSingleInstanceLock()) {
       userDataPath,
       safeStorage,
       getBinaryPath: async () => (await ensureLegendary(userDataPath)).path,
+    });
+    gameMonitor = new GameMonitor(userDataPath);
+    gameMonitor.on('change', (run) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('epic:gameRun', run);
+      }
+      if (run.state === 'failed' && database && launchHistoryIds.has(run.gameId)) {
+        database
+          .prepare('UPDATE launch_history SET success = 0, error_message = ? WHERE id = ?')
+          .run(run.message, launchHistoryIds.get(run.gameId));
+      }
     });
     registerIpcHandlers(userDataPath);
     createWindow();
