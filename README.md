@@ -80,6 +80,22 @@ mostra cada cópia. A comparação usa o título, sem símbolos e sem edições 
 Year" ou "Deluxe". Itens da mesma loja nunca são unidos, nem versões vendidas como outro
 produto, como "Definitive" e "Remastered". As regras estão em `src/game-groups.js`.
 
+## Armazenamento
+
+A barra no fim do menu mostra o espaço livre e abre a lista dos jogos por tamanho. Ali se
+desinstala: os da Epic pelo próprio app, os da Steam pela janela dela. Os que o
+Heroic instalou são desinstalados por lá. Os adicionados manualmente não têm desinstalador, e
+o app abre a pasta deles.
+
+- Instalados: o app soma os arquivos da pasta do jogo (`src/storage.js`). O que o Proton e o
+  cache de shaders guardam aparece à parte. Atalhos para programas em pastas do sistema, como
+  `/usr/bin`, não são medidos.
+- Steam não instalados: o tamanho vem do cache do cliente da Steam (`appcache/appinfo`), lido
+  em `src/steam/app-sizes.js`. O formato não é documentado e pode mudar em uma atualização;
+  nesse caso, o tamanho aparece como não informado.
+- Epic não instalados: o tamanho vem do Legendary, ao abrir a página do jogo ou pelo botão
+  “Buscar agora” da lista.
+
 ## Lojas
 
 Epic e Steam abrem dentro da janela, cada uma em um `WebContentsView` com sandbox,

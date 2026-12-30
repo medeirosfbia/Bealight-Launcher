@@ -1,10 +1,13 @@
+import { formatSize } from './format';
 import { Icon, Logo } from './icons';
-import { storeNames, type Page, type StoreId } from './types';
+import { StorageMeter } from './StorageMeter';
+import { storeNames, type Disk, type Page, type StoreId } from './types';
 import type { GameActions } from './useGameActions';
 
 interface Props {
   page: Page;
   actions: GameActions;
+  disk: Disk | null;
   onNavigate: (page: Page) => void;
 }
 
@@ -29,7 +32,7 @@ function Item({ icon, label, active, onClick }: ItemProps) {
   );
 }
 
-export function Sidebar({ page, actions, onNavigate }: Props) {
+export function Sidebar({ page, actions, disk, onNavigate }: Props) {
   const { action, target, progress, runs } = actions;
   const playing = Object.values(runs).filter(
     (run) => run.state === 'starting' || run.state === 'running',
@@ -92,6 +95,23 @@ export function Sidebar({ page, actions, onNavigate }: Props) {
           </div>
         ))}
       </div>
+      {disk && (
+        <button
+          type="button"
+          className="storage-button"
+          aria-current={page.name === 'storage' ? 'page' : undefined}
+          onClick={() => onNavigate({ name: 'storage' })}
+        >
+          <span className="storage-title">
+            <Icon name="storage" />
+            Armazenamento
+          </span>
+          <StorageMeter disk={disk} />
+          <span className="storage-free">
+            {formatSize(disk.free)} livres de {formatSize(disk.total)}
+          </span>
+        </button>
+      )}
     </aside>
   );
 }

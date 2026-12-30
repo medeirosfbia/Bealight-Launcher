@@ -9,6 +9,7 @@ const {
   shell,
 } = require('electron');
 const { randomUUID } = require('node:crypto');
+const { stat } = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database');
@@ -49,6 +50,7 @@ const {
 } = require('./steam/shortcuts');
 const { keepExistingProfile } = require('./profile');
 const { findOwnership } = require('./store-ownership');
+const { getStorage } = require('./storage');
 const { StoreViews } = require('./stores');
 
 let database;
@@ -196,6 +198,23 @@ function registerIpcHandlers(userDataPath) {
   ipcMain.handle('store:navigate', (_event, storeId, action) =>
     storeViews.navigate(storeId, action),
   );
+  ipcMain.handle('storage:get', () => getStorage(database, app.getPath('home')));
+  // Jogos de fora das lojas não têm desinstalador; a pessoa cuida dos arquivos.
+  ipcMain.handle('storage:openFolder', async (_event, gameId) => {
+    const game =
+      Number.isSafeInteger(gameId) &&
+      database
+        .prepare(
+          `SELECT install_path FROM games
+           WHERE id = ? AND platform = 'external' AND installed = 1`,
+        )
+        .get(gameId);
+    const folder = game && game.install_path;
+    const isFolder = folder && (await stat(folder).catch(() => null))?.isDirectory();
+    if (!isFolder || (await shell.openPath(folder))) {
+      throw new Error('Não foi possível abrir a pasta do jogo.');
+    }
+  });
   ipcMain.handle('app:getVersion', () => app.getVersion());
   ipcMain.handle('app:openExternalLink', (_event, linkId) =>
     shell.openExternal(getExternalLinkUrl(linkId)),

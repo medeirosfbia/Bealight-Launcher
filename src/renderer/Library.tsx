@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { Cover } from './Cover';
 import type { OpenMenu } from './GameMenu';
+import { describeSize } from './format';
 import { Icon } from './icons';
 import {
   describeStores,
@@ -11,6 +12,7 @@ import {
   type InstallationFilter,
   type LibraryFilter,
   type LibraryStatus,
+  type StorageInfo,
   type StoreFilter,
 } from './types';
 import type { EpicAccount } from './useEpicAccount';
@@ -57,6 +59,7 @@ interface Props {
   account: EpicAccount;
   steam: SteamAccount;
   actions: GameActions;
+  sizes: StorageInfo['sizes'];
   scrollPosition: number;
   onFilter: (change: Partial<LibraryFilter>) => void;
   onOpen: (game: Game) => void;
@@ -306,6 +309,7 @@ export function Library(props: Props) {
             {games.map((game) => {
               const running = game.copies.some((copy) => actions.getRunState(copy.id) !== null);
               const installed = game.installed === 1;
+              const size = describeSize(installed, props.sizes[game.id]);
               return (
                 <li key={game.id} onContextMenu={(event) => props.onMenu(game, event)}>
                   <button type="button" className="game-card" onClick={() => props.onOpen(game)}>
@@ -316,6 +320,7 @@ export function Library(props: Props) {
                         widths={[200, 300, 400, 600]}
                         sizes="220px"
                       />
+                      {size && <span className="cover-size">{size}</span>}
                     </span>
                     <span className="game-name">{game.title}</span>
                     <span className={installed ? 'game-meta installed-mark' : 'game-meta'}>

@@ -15,6 +15,7 @@ export type Page =
   | { name: 'library' }
   | { name: 'game' }
   | { name: 'store'; store: StoreId }
+  | { name: 'storage' }
   | { name: 'accounts' }
   | { name: 'settings' };
 
@@ -139,6 +140,28 @@ export interface StoreState {
   ownership: Ownership | null;
 }
 
+export interface Disk {
+  path: string;
+  free: number;
+  total: number;
+  games: number;
+}
+
+// Tamanhos em bytes; cada campo só existe quando é conhecido.
+export interface GameSize {
+  // O que o jogo instalado ocupa e, à parte, o que o Proton guarda por causa dele.
+  installed?: number;
+  extra?: number;
+  // O que a loja informa para instalar.
+  download?: number;
+  disk?: number;
+}
+
+export interface StorageInfo {
+  disks: Disk[];
+  sizes: Record<number, GameSize | undefined>;
+}
+
 export type StoreAction = 'back' | 'forward' | 'reload' | 'home' | 'browser';
 
 declare global {
@@ -147,6 +170,8 @@ declare global {
       getStatus: (featured: Featured) => Promise<LibraryStatus>;
       listGames: (filter: Partial<LibraryFilter>) => Promise<Game[]>;
       setFavorite: (gameId: number, favorite: boolean) => Promise<void>;
+      getStorage: () => Promise<StorageInfo>;
+      openGameFolder: (gameId: number) => Promise<void>;
       getVersion: () => Promise<string>;
       showStore: (
         storeId: StoreId,

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameDialog } from './GameDialogs';
-import { getStoreName, isSteam, type Game } from './types';
+import { getStoreName, isSteam, type Game, type StorageInfo } from './types';
+import { formatSize } from './format';
 import type { GameActions } from './useGameActions';
 
 export interface MenuTarget {
@@ -15,6 +16,7 @@ interface Props {
   target: MenuTarget;
   connected: boolean | null;
   actions: GameActions;
+  sizes: StorageInfo['sizes'];
   onOpen: (game: Game) => void;
   onFavorite: (game: Game) => void;
   onDialog: (dialog: GameDialog) => void;
@@ -28,12 +30,14 @@ interface MenuItem {
   danger?: boolean;
 }
 
-function getPlayItems(game: Game, { connected, actions, onDialog }: Props): MenuItem[] {
+function getPlayItems(game: Game, { connected, actions, sizes, onDialog }: Props): MenuItem[] {
   const installed = game.installed === 1;
+  const size = sizes[game.id]?.disk;
+  const install = size === undefined ? 'Instalar' : `Instalar, ocupa ${formatSize(size)}`;
   if (isSteam(game)) {
     return installed
       ? [{ label: 'Jogar', onSelect: () => void actions.openSteam(game, 'play') }]
-      : [{ label: 'Instalar', onSelect: () => void actions.openSteam(game, 'install') }];
+      : [{ label: install, onSelect: () => void actions.openSteam(game, 'install') }];
   }
   if (game.is_dlc) {
     return [];
@@ -54,7 +58,7 @@ function getPlayItems(game: Game, { connected, actions, onDialog }: Props): Menu
       ]
     : [
         {
-          label: 'Instalar',
+          label: install,
           disabled: connected !== true || actions.action !== null,
           onSelect: () => onDialog({ kind: 'install', game }),
         },

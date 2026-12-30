@@ -1,4 +1,5 @@
-import type { Game } from './types';
+import { getSizeFacts } from './format';
+import type { Game, GameSize } from './types';
 
 function formatPlaytime(minutes: number | null): string | null {
   if (minutes === null) {
@@ -19,8 +20,15 @@ function describeAccess(types: string | null): string {
   return types?.includes('free_to_play') ? 'Gratuito' : 'Comprado ou resgatado';
 }
 
-export function SteamGameDetails({ game }: { game: Game }) {
+interface Props {
+  game: Game;
+  size: GameSize | undefined;
+  freeSpace: number | null;
+}
+
+export function SteamGameDetails({ game, size, freeSpace }: Props) {
   const facts: Array<[string, string | null | undefined]> = [
+    ...getSizeFacts(game.installed === 1, size, freeSpace),
     ['Tempo de jogo', formatPlaytime(game.playtime_minutes)],
     [
       'Jogado pela última vez',

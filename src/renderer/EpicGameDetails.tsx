@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from './errors';
-import { formatSize } from './format';
+import { formatSize, getSizeFacts } from './format';
+import type { GameSize } from './types';
 
 export interface EpicGameDetailsData {
   description: string | null;
@@ -75,6 +76,7 @@ interface Props {
   connected: boolean;
   installed: boolean;
   installPath: string | null;
+  measured: GameSize | undefined;
   fallbackDescription: string | null;
 }
 
@@ -84,6 +86,7 @@ export function EpicGameDetails({
   connected,
   installed,
   installPath,
+  measured,
   fallbackDescription,
 }: Props) {
   const [details, setDetails] = useState<EpicGameDetailsData | null>(null);
@@ -147,9 +150,13 @@ export function EpicGameDetails({
   };
 
   const facts: Array<[string, string | null | undefined]> = [
-    ['Download', sizeText(size?.downloadSize)],
-    ['Espaço necessário', sizeText(size?.diskSize)],
-    ['Livre no disco', details && formatSize(details.freeSpace)],
+    ...(installed && measured?.installed !== undefined
+      ? getSizeFacts(true, measured, null)
+      : ([
+          ['Download', sizeText(size?.downloadSize ?? measured?.download)],
+          ['Espaço necessário', sizeText(size?.diskSize ?? measured?.disk)],
+          ['Livre no disco', details && formatSize(details.freeSpace)],
+        ] satisfies Array<[string, string | null]>)),
     ['Lançamento', details?.releaseDate &&
       new Date(details.releaseDate).toLocaleDateString('pt-BR', { dateStyle: 'long' })],
     ['Desenvolvedor', details?.developer],

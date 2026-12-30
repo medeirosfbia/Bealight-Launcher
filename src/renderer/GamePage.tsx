@@ -2,15 +2,19 @@ import { useEffect } from 'react';
 import { Cover } from './Cover';
 import { EpicGameDetails } from './EpicGameDetails';
 import type { GameDialog } from './GameDialogs';
+import { formatSize, getSizeFacts } from './format';
 import { Icon } from './icons';
 import { SteamGameDetails } from './SteamGameDetails';
-import { getStoreName, isSteam, type Game, type GameCopy } from './types';
+import { getStoreName, isSteam, type Game, type GameCopy, type GameSize } from './types';
 import type { GameActions } from './useGameActions';
 
 interface Props {
   game: Game;
   connected: boolean | null;
   actions: GameActions;
+  size: GameSize | undefined;
+  freeSpace: number | null;
+  backLabel: string;
   onCopy: (copy: GameCopy) => void;
   onBack: () => void;
   onFavorite: (game: Game) => void;
@@ -19,7 +23,7 @@ interface Props {
 }
 
 export function GamePage(props: Props) {
-  const { game, connected, actions, onBack, onFavorite, onOpenAccounts, onDialog } = props;
+  const { game, connected, actions, size, freeSpace, onBack, onFavorite, onOpenAccounts, onDialog } = props;
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
@@ -37,6 +41,7 @@ export function GamePage(props: Props) {
   }
   // Operação em andamento neste jogo; em outro jogo, só bloqueia os botões.
   const viewedAction = target?.id === game.id ? action : null;
+  const lowSpace = size?.disk !== undefined && freeSpace !== null && size.disk > freeSpace;
   const runState = actions.getRunState(game.id);
 
   const mainAction =
@@ -100,7 +105,7 @@ export function GamePage(props: Props) {
         />
         <button type="button" className="hero-button" onClick={onBack}>
           <Icon name="back" />
-          Biblioteca
+          {props.backLabel}
         </button>
         <div className="game-stand">
           <Cover
@@ -205,6 +210,15 @@ export function GamePage(props: Props) {
             {favoriteButton}
           </div>
         )}
+        {isSteam(game) && !installed && size?.disk !== undefined && (
+          <p className={lowSpace ? 'notice warning' : 'install-size'}>
+            {size.download !== undefined && `Baixa ${formatSize(size.download)} e ocupa `}
+            {size.download === undefined && 'Ocupa '}
+            {formatSize(size.disk)}.{' '}
+            {freeSpace !== null && `Você tem ${formatSize(freeSpace)} livres.`}
+            {lowSpace && ' Libere espaço antes de instalar.'}
+          </p>
+        )}
         {runState === 'starting' && (
           <p className="notice" role="status">
             {actions.runs[game.id]?.step ??
@@ -242,12 +256,19 @@ export function GamePage(props: Props) {
             connected={connected === true}
             installed={installed}
             installPath={game.install_path}
+            measured={size}
             fallbackDescription={game.description}
           />
         ) : isSteam(game) ? (
-          <SteamGameDetails game={game} />
+          <SteamGameDetails game={game} size={size} freeSpace={freeSpace} />
         ) : isExternal ? (
           <dl className="game-facts">
+            {getSizeFacts(true, size, null).map(([label, value]) => value && (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
             <div>
               <dt>Instalado em</dt>
               <dd>{game.install_path}</dd>

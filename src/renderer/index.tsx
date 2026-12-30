@@ -3,18 +3,20 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/hanken-grotesk/wght.css';
 import { AccountsPage } from './AccountsPage';
 import { GameDialogs, type GameDialog } from './GameDialogs';
-import { GameMenu, type MenuTarget } from './GameMenu';
+import { GameMenu, type MenuTarget, type OpenMenu } from './GameMenu';
 import { GameNotice } from './GameNotice';
 import { GamePage } from './GamePage';
 import { Library } from './Library';
 import { SettingsPage } from './SettingsPage';
 import { Sidebar } from './Sidebar';
+import { StoragePage } from './StoragePage';
 import { StorePage } from './StorePage';
 import { Toasts, useToasts } from './Toasts';
 import type { Featured, Game, LibraryFilter, LibraryStatus, Page } from './types';
 import { useEpicAccount } from './useEpicAccount';
 import { useGameActions } from './useGameActions';
 import { useSteamAccount } from './useSteamAccount';
+import { useStorage } from './useStorage';
 import { useStoredChoice } from './useStoredChoice';
 import { useTheme } from './useTheme';
 import './index.css';
@@ -41,7 +43,10 @@ function App() {
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [dialog, setDialog] = useState<GameDialog | null>(null);
+  // A página do jogo volta para onde a pessoa estava.
+  const [origin, setOrigin] = useState<'library' | 'storage'>('library');
   const libraryScroll = useRef(0);
+  const storage = useStorage(refresh, notify);
 
   const reloadLibrary = () => setRefresh((current) => current + 1);
   const changeGame = (gameId: number, change: Partial<Game>) =>
@@ -125,6 +130,7 @@ function App() {
 
   const openGame = (game: Game) => {
     setSelectedGame(game);
+    setOrigin(page.name === 'storage' ? 'storage' : 'library');
     navigate({ name: 'game' });
   };
 
@@ -143,6 +149,12 @@ function App() {
       });
   };
 
+  const openMenu: OpenMenu = (game, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu({ game, x: event.clientX, y: event.clientY });
+  };
+
   const toggleFavorite = (game: Game) => {
     const favorite = game.favorite !== 1;
     void window.biblioteca
@@ -157,9 +169,17 @@ function App() {
       });
   };
 
+  const disk = storage.info?.disks[0] ?? null;
+  const sizes = storage.info?.sizes ?? {};
+
   return (
     <div className="shell">
-      <Sidebar page={page} actions={actions} onNavigate={navigate} />
+      <Sidebar
+        page={page}
+        actions={actions}
+        disk={disk}
+        onNavigate={navigate}
+      />
       <main className={`content ${page.name}`}>
         {page.name === 'library' && (
           <Library
@@ -171,16 +191,13 @@ function App() {
             account={account}
             steam={steam}
             actions={actions}
+            sizes={sizes}
             scrollPosition={libraryScroll.current}
             onFilter={(change) => setFilter((current) => ({ ...current, ...change }))}
             onOpen={openGame}
             onFavorite={toggleFavorite}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
-            onMenu={(game, event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setMenu({ game, x: event.clientX, y: event.clientY });
-            }}
+            onMenu={openMenu}
           />
         )}
         {page.name === 'game' && selectedGame && (
@@ -189,10 +206,25 @@ function App() {
             connected={account.connected}
             actions={actions}
             onCopy={(copy) => setSelectedGame({ ...copy, copies: selectedGame.copies })}
-            onBack={() => navigate({ name: 'library' })}
+            size={sizes[selectedGame.id]}
+            freeSpace={disk?.free ?? null}
+            backLabel={origin === 'storage' ? 'Armazenamento' : 'Biblioteca'}
+            onBack={() => navigate({ name: origin })}
             onFavorite={toggleFavorite}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
             onDialog={setDialog}
+          />
+        )}
+        {page.name === 'storage' && (
+          <StoragePage
+            storage={storage}
+            refresh={refresh}
+            notify={notify}
+            connected={account.connected}
+            actions={actions}
+            onOpen={openGame}
+            onDialog={setDialog}
+            onMenu={openMenu}
           />
         )}
         {page.name === 'store' && (
@@ -228,6 +260,7 @@ function App() {
           target={menu}
           connected={account.connected}
           actions={actions}
+          sizes={sizes}
           onOpen={openGame}
           onFavorite={toggleFavorite}
           onDialog={setDialog}
