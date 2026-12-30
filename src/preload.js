@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('biblioteca', {
     ipcRenderer.on('epic:gameRun', handler);
     return () => ipcRenderer.removeListener('epic:gameRun', handler);
   },
-  launchHeroicGame: (gameId) => ipcRenderer.invoke('heroic:launchGame', gameId),
+  launchWithInstaller: (gameId) => ipcRenderer.invoke('launcher:launchGame', gameId),
   launchEpicGame: (gameId, options) => ipcRenderer.invoke('epic:launchGame', gameId, options),
   getEpicSaves: (gameId) => ipcRenderer.invoke('epic:getSaves', gameId),
   syncEpicSaves: (gameId, choice) => ipcRenderer.invoke('epic:syncSaves', gameId, choice),

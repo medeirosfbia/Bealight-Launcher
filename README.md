@@ -28,8 +28,11 @@ O suporte ao Windows é experimental: ainda falta testar em um computador de ver
 - Os jogos da Epic abrem direto, sem Wine. O app os reconhece pelos programas abertos de dentro
   da pasta do jogo, porque muitos começam por um iniciador que fecha em seguida.
 - A Steam é encontrada pelo registro do Windows, e o Heroic, em `%APPDATA%\heroic`.
-- Ainda não há Game Pass nem detecção dos jogos instalados pelo programa da Epic. Jogos que
-  exigem permissão de administrador não abrem.
+- Os jogos instalados pelo programa da Epic aparecem como instalados, depois de conectar a conta.
+  O app só lê os arquivos dele, em `%ProgramData%\Epic`: jogar abre o jogo por lá, e desinstalar
+  continua sendo feito nele.
+- Ainda não há Game Pass. Jogos que exigem permissão de administrador não abrem quando foram
+  instalados pelo Bealight.
 
 ## Testes
 

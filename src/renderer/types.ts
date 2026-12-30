@@ -49,6 +49,14 @@ export function opensInSteam(game: Game): boolean {
   return isSteam(game) || game.installed_by === 'steam';
 }
 
+// Nome do outro programa que instalou o jogo e por onde ele abre. A Steam tem fluxo próprio.
+export function getInstaller(game: Game): string | null {
+  if (game.installed_by === 'heroic') {
+    return 'Heroic';
+  }
+  return game.installed_by === 'epic' ? 'programa da Epic' : null;
+}
+
 interface SyncRun {
   started_at: string;
   status: string;
@@ -112,7 +120,7 @@ export interface Game {
   installed: number | null;
   install_path: string | null;
   // Preenchido quando outro programa instalou o jogo.
-  installed_by: 'heroic' | 'steam' | null;
+  installed_by: 'heroic' | 'epic' | 'steam' | null;
   playtime_minutes: number | null;
   last_played_at?: string | null;
   favorite: number;
@@ -264,7 +272,7 @@ declare global {
       stopEpicGame: (gameId: number) => Promise<void>;
       openEpicGameLog: (gameId: number) => Promise<void>;
       onEpicGameRun: (listener: (run: GameRun) => void) => () => void;
-      launchHeroicGame: (gameId: number) => Promise<void>;
+      launchWithInstaller: (gameId: number) => Promise<void>;
       launchEpicGame: (
         gameId: number,
         options?: { skipSaves: boolean },

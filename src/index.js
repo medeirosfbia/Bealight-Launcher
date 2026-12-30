@@ -40,6 +40,10 @@ const {
   saveGameSettings,
   saveInstallDirectory,
 } = require('./epic/install-options');
+const {
+  launchWithEpicLauncher,
+  refreshEpicLauncherInstalls,
+} = require('./epic/epic-launcher');
 const { ensureFakeLauncher } = require('./epic/fake-launcher');
 const { getGameFixes } = require('./epic/game-fixes');
 const { GameMonitor } = require('./epic/game-monitor');
@@ -394,21 +398,23 @@ function registerIpcHandlers(userDataPath) {
       throw new Error('Não foi possível abrir o log do jogo.');
     }
   });
-  ipcMain.handle('heroic:launchGame', async (_event, gameId) => {
+  // Jogos que outro programa instalou abrem por ele.
+  ipcMain.handle('launcher:launchGame', async (_event, gameId) => {
     const game =
       Number.isSafeInteger(gameId) &&
       database
         .prepare(
-          `SELECT id, platform, external_id FROM games
-           WHERE id = ? AND installed = 1 AND installed_by = 'heroic'`,
+          `SELECT id, platform, external_id, installed_by FROM games
+           WHERE id = ? AND installed = 1 AND installed_by IN ('heroic', 'epic')`,
         )
         .get(gameId);
     if (!game) {
-      throw new Error('Este jogo não está instalado pelo Heroic.');
+      throw new Error('Este jogo não está mais instalado por outro programa.');
     }
-    await launchHeroicGame(game, app.getPath('home'), {
-      openLink: (link) => shell.openExternal(link),
-    });
+    const openLink = (link) => shell.openExternal(link);
+    await (game.installed_by === 'epic'
+      ? launchWithEpicLauncher(game, { openLink })
+      : launchHeroicGame(game, app.getPath('home'), { openLink }));
     recordLaunch(game.id);
   });
   ipcMain.handle('epic:launchGame', async (_event, gameId, options) => {
@@ -605,12 +611,23 @@ function serveSteamCovers() {
   });
 }
 
+// Um jogo que está nos dois programas fica com o Heroic. Uma falha nele não impede o outro.
+async function refreshEpicInstalls(home) {
+  try {
+    const changed = await refreshHeroicInstalls(database, home);
+    return (await refreshEpicLauncherInstalls(database)) || changed;
+  } catch (error) {
+    await refreshEpicLauncherInstalls(database);
+    throw error;
+  }
+}
+
 async function synchronizeEpic() {
   const result = await syncEpicLibrary(database, epicSession);
   try {
-    await refreshHeroicInstalls(database, app.getPath('home'));
+    await refreshEpicInstalls(app.getPath('home'));
   } catch (error) {
-    console.error('Não foi possível conferir os jogos instalados pelo Heroic.', error);
+    console.error('Não foi possível conferir os jogos instalados por outro programa.', error);
   }
   void refreshCatalog();
   return result;
@@ -659,7 +676,7 @@ async function refreshInstalls() {
         const account = await steamAccount.read().catch(() => null);
         return (await refreshSteamPlaytime(database, home, account?.steamId)) || changed;
       })(),
-      refreshHeroicInstalls(database, home),
+      refreshEpicInstalls(home),
       (async () => {
         // O tempo de jogo vale também para os jogos que acabaram de entrar.
         const changed = await refreshHeroicSideloads(database, home);

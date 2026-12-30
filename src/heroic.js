@@ -1,6 +1,6 @@
 const { access, readFile } = require('node:fs/promises');
 const path = require('node:path');
-const { saveExternalGames } = require('./external-games');
+const { markEpicInstalls, saveExternalGames } = require('./external-games');
 const { findCommand, startDetached } = require('./external-launcher');
 
 const FLATPAK_ID = 'com.heroicgameslauncher.hgl';
@@ -124,34 +124,8 @@ async function refreshHeroicSideloads(database, home) {
   return saveExternalGames(database, 'heroic', await readHeroicSideloads(home));
 }
 
-// Marca na biblioteca o que está instalado pelo Heroic e diz se algo mudou. O que foi
-// instalado por este app tem preferência.
 async function refreshHeroicInstalls(database, home) {
-  const installs = await readHeroicInstalls(home);
-  const changed = database
-    .prepare(
-      `SELECT id, external_id, installed_by, install_path FROM games
-       WHERE platform = 'epic' AND is_dlc = 0
-         AND (installed_by = 'heroic' OR COALESCE(installed, 0) = 0)`,
-    )
-    .all()
-    .map((game) => ({ ...game, found: installs.get(game.external_id)?.installPath ?? null }))
-    .filter(
-      (game) =>
-        (game.installed_by === 'heroic') !== (game.found !== null) ||
-        (game.found !== null && game.found !== game.install_path),
-    );
-  const update = database.prepare(
-    `UPDATE games SET installed = ?, installed_by = ?, install_path = ?, updated_at = ?
-     WHERE id = ?`,
-  );
-  const now = new Date().toISOString();
-  database.transaction(() => {
-    for (const { id, found } of changed) {
-      update.run(found ? 1 : 0, found ? 'heroic' : null, found, now, id);
-    }
-  })();
-  return changed.length > 0;
+  return markEpicInstalls(database, 'heroic', await readHeroicInstalls(home));
 }
 
 // O instalador do Heroic no Windows usa a pasta de programas, da máquina ou do usuário.

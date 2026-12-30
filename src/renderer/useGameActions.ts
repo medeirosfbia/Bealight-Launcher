@@ -3,7 +3,7 @@ import { describeSavesResult, type SavesChoice, type SavesConflict } from './Clo
 import { getErrorMessage } from './errors';
 import type { GameRun } from './GameNotice';
 import type { InstallChoice } from './InstallDialog';
-import { opensInSteam, type Game, type SteamAction } from './types';
+import { getInstaller, opensInSteam, type Game, type SteamAction } from './types';
 import type { Notify } from './Toasts';
 import type { UninstallChoice } from './UninstallDialog';
 
@@ -112,14 +112,15 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     begin('launch', game);
     setNotice(null);
     try {
-      if (game.installed_by !== 'heroic') {
+      const installer = getInstaller(game);
+      if (installer === null) {
         const result = await window.biblioteca?.launchEpicGame(game.id, { skipSaves });
         if (result?.conflict) {
           setSavesConflict({ game, conflict: result.conflict, launching: true });
         }
       } else {
-        await window.biblioteca?.launchHeroicGame(game.id);
-        notify('success', describeFor(game, 'Abrindo pelo Heroic…'));
+        await window.biblioteca?.launchWithInstaller(game.id);
+        notify('success', describeFor(game, `Abrindo pelo ${installer}…`));
         onLibraryChange();
       }
     } catch (reason) {
@@ -245,11 +246,11 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
     return state === 'starting' || state === 'running' ? state : null;
   };
 
-  // O Heroic usa a própria sessão da Epic, então dispensa a conta conectada aqui.
+  // O Heroic e o programa da Epic usam a própria sessão, então dispensam a conta conectada aqui.
   const canLaunch = (game: Game, connected: boolean | null) =>
     action === null &&
     (opensInSteam(game) ||
-      game.installed_by === 'heroic' ||
+      getInstaller(game) !== null ||
       (connected === true && getRunState(game.id) === null));
 
   return {

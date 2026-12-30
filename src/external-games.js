@@ -44,4 +44,33 @@ function saveExternalGames(database, source, games) {
   return changes > 0;
 }
 
-module.exports = { saveExternalGames };
+// Marca os jogos da Epic que outro programa (source) instalou e diz se algo mudou. O que foi
+// instalado por este app, ou já é de outro programa, tem preferência.
+function markEpicInstalls(database, source, installs) {
+  const changed = database
+    .prepare(
+      `SELECT id, external_id, installed_by, install_path FROM games
+       WHERE platform = 'epic' AND is_dlc = 0
+         AND (installed_by = ? OR COALESCE(installed, 0) = 0)`,
+    )
+    .all(source)
+    .map((game) => ({ ...game, found: installs.get(game.external_id)?.installPath ?? null }))
+    .filter(
+      (game) =>
+        (game.installed_by === source) !== (game.found !== null) ||
+        (game.found !== null && game.found !== game.install_path),
+    );
+  const update = database.prepare(
+    `UPDATE games SET installed = ?, installed_by = ?, install_path = ?, updated_at = ?
+     WHERE id = ?`,
+  );
+  const now = new Date().toISOString();
+  database.transaction(() => {
+    for (const { id, found } of changed) {
+      update.run(found ? 1 : 0, found ? source : null, found, now, id);
+    }
+  })();
+  return changed.length > 0;
+}
+
+module.exports = { markEpicInstalls, saveExternalGames };

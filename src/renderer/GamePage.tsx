@@ -7,7 +7,7 @@ import { formatSize, getSizeFacts } from './format';
 import { Icon } from './icons';
 import { GameNote } from './GameNote';
 import { SteamGameDetails } from './SteamGameDetails';
-import { getStoreName, isSteam, type Game, type GameCopy, type GameSize, type LabelFilter, type Labels } from './types';
+import { getInstaller, getStoreName, isSteam, type Game, type GameCopy, type GameSize, type LabelFilter, type Labels } from './types';
 import type { Notify } from './Toasts';
 import type { GameActions } from './useGameActions';
 
@@ -41,10 +41,10 @@ export function GamePage(props: Props) {
   const isEpic = game.platform.toLowerCase() === 'epic';
   const isExternal = game.platform === 'external';
   const installed = game.installed === 1;
-  const byHeroic = game.installed_by === 'heroic';
+  const installer = getInstaller(game);
   let installedMark = 'Instalado';
-  if (byHeroic) {
-    installedMark = 'Instalado pelo Heroic';
+  if (installer !== null) {
+    installedMark = `Instalado pelo ${installer}`;
   } else if (isExternal) {
     installedMark = 'Adicionado à Steam';
   }
@@ -290,17 +290,18 @@ export function GamePage(props: Props) {
             </button>
           </p>
         )}
-        {byHeroic && (
+        {installer !== null && (
           <p className="notice">
-            Jogar usa as configurações e os saves do Heroic. Para desinstalar, use o Heroic.
+            Jogar usa as configurações e os saves do {installer}. Para desinstalar, use o{' '}
+            {installer}.
           </p>
         )}
-        {isExternal && !byHeroic && (
+        {isExternal && installer === null && (
           <p className="notice">
             Jogar abre pela Steam, com as configurações de lá. Para remover, use a Steam.
           </p>
         )}
-        {isEpic && !byHeroic && connected === false && (
+        {isEpic && installer === null && connected === false && (
           <p className="notice warning">
             Conecte sua conta Epic para instalar ou abrir jogos.{' '}
             <button type="button" className="link-button" onClick={onOpenAccounts}>
@@ -335,7 +336,7 @@ export function GamePage(props: Props) {
             gameId={game.id}
             connected={connected === true}
             installed={installed}
-            byHeroic={byHeroic}
+            installedBy={game.installed_by}
             installPath={game.install_path}
             measured={size}
             fallbackDescription={game.description}

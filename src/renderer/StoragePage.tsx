@@ -5,7 +5,7 @@ import { formatSize } from './format';
 import type { GameDialog } from './GameDialogs';
 import type { OpenMenu } from './GameMenu';
 import { StorageMeter } from './StorageMeter';
-import { getStoreName, isSteam, type Disk, type Game, type StoreFilter } from './types';
+import { getInstaller, getStoreName, isSteam, type Disk, type Game, type StoreFilter } from './types';
 import type { Notify } from './Toasts';
 import type { GameActions } from './useGameActions';
 import type { StorageState } from './useStorage';
@@ -98,8 +98,9 @@ export function StoragePage(props: Props) {
   const describe = (game: Game): string => {
     const size = sizes[game.id];
     const details = [getStoreName(game.platform)];
-    if (game.installed_by === 'heroic') {
-      details.push('instalado pelo Heroic');
+    const installer = getInstaller(game);
+    if (installer !== null) {
+      details.push(`instalado pelo ${installer}`);
     }
     if (showInstalled && size?.extra) {
       details.push(`mais ${formatSize(size.extra)} de Proton e cache`);
@@ -138,7 +139,7 @@ export function StoragePage(props: Props) {
       );
     }
     if (game.installed_by) {
-      return <span className="storage-hint">Desinstale pelo Heroic</span>;
+      return <span className="storage-hint">Desinstale pelo {getInstaller(game)}</span>;
     }
     const removing = actions.action === 'uninstall' && actions.target?.id === game.id;
     return (

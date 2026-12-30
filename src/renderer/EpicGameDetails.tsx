@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from './errors';
 import { formatSize, getSizeFacts } from './format';
-import type { GameSize } from './types';
+import type { Game, GameSize } from './types';
 
 export interface EpicGameDetailsData {
   description: string | null;
@@ -75,18 +75,23 @@ interface Props {
   gameId: number;
   connected: boolean;
   installed: boolean;
-  byHeroic: boolean;
+  installedBy: Game['installed_by'];
   installPath: string | null;
   measured: GameSize | undefined;
   fallbackDescription: string | null;
 }
+
+const CLOUD_SAVES_HINTS: Record<string, string> = {
+  heroic: 'Sim. Confira no Heroic se a sincronização está ligada',
+  epic: 'Sim. O programa da Epic cuida da sincronização',
+};
 
 // Montado com key={gameId}: o estado pertence a um único jogo.
 export function EpicGameDetails({
   gameId,
   connected,
   installed,
-  byHeroic,
+  installedBy,
   installPath,
   measured,
   fallbackDescription,
@@ -166,7 +171,7 @@ export function EpicGameDetails({
     ['Gêneros', details?.tags.map(formatTag).join(', ')],
     ['Conquistas', details?.achievements?.toLocaleString('pt-BR')],
     ['Salvamento na nuvem', details && (details.cloudSaves
-      ? byHeroic ? 'Sim. Confira no Heroic se a sincronização está ligada' : 'Sim'
+      ? CLOUD_SAVES_HINTS[installedBy ?? ''] ?? 'Sim'
       : 'Não informado')],
     ['Jogar offline', details && details.offline !== null
       ? details.offline ? 'Sim' : 'Não'
