@@ -108,7 +108,13 @@ export function GamePage(props: Props) {
               {[getStoreName(game.platform), game.developer].filter(Boolean).join(', ')}
             </p>
             <h2>{game.title}</h2>
-            {installed && <p className="installed-mark">{byHeroic ? 'Instalado pelo Heroic' : 'Instalado'}</p>}
+            {installed && <p className="installed-mark">
+                {byHeroic
+                  ? 'Instalado pelo Heroic'
+                  : isExternal
+                    ? 'Adicionado à Steam'
+                    : 'Instalado'}
+              </p>}
           </div>
         </div>
       </div>
@@ -131,7 +137,7 @@ export function GamePage(props: Props) {
               </button>
             ) : (
               installed &&
-              !byHeroic && (
+              !game.installed_by && (
                 <>
                   <button
                     type="button"
@@ -194,6 +200,11 @@ export function GamePage(props: Props) {
         {byHeroic && (
           <p className="notice">
             Jogar usa as configurações e os saves do Heroic. Para desinstalar, use o Heroic.
+          </p>
+        )}
+        {isExternal && !byHeroic && (
+          <p className="notice">
+            Jogar abre pela Steam, com as configurações de lá. Para remover, use a Steam.
           </p>
         )}
         {isEpic && !byHeroic && connected === false && (

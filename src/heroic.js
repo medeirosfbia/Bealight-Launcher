@@ -1,5 +1,6 @@
 const { access, readFile } = require('node:fs/promises');
 const path = require('node:path');
+const { saveExternalGames } = require('./external-games');
 const { findCommand, startDetached } = require('./external-launcher');
 
 const FLATPAK_ID = 'com.heroicgameslauncher.hgl';
@@ -67,6 +68,7 @@ async function readHeroicSideloads(home) {
         found.set(game.app_name, {
           kind,
           title: game.title,
+          executable,
           installPath: path.dirname(executable),
           coverUrl: getImageUrl(game.art_cover),
           portraitUrl: getImageUrl(game.art_square),
@@ -77,47 +79,8 @@ async function readHeroicSideloads(home) {
   return found;
 }
 
-// Quem sai do Heroic fica guardado como não instalado, para não perder favorito e histórico
-// se voltar; a biblioteca não mostra jogos externos nesse estado.
 async function refreshHeroicSideloads(database, home) {
-  const games = await readHeroicSideloads(home);
-  const now = new Date().toISOString();
-  const upsert = database.prepare(
-    `INSERT INTO games (
-       platform, external_id, title, cover_url, portrait_url, installed, installed_by,
-       install_path, created_at, updated_at
-     ) VALUES (
-       'external', @appName, @title, @coverUrl, @portraitUrl, 1, 'heroic', @installPath, @now, @now
-     )
-     ON CONFLICT (platform, external_id) DO UPDATE SET
-       title = excluded.title,
-       cover_url = excluded.cover_url,
-       portrait_url = excluded.portrait_url,
-       installed = 1,
-       installed_by = 'heroic',
-       install_path = excluded.install_path,
-       updated_at = excluded.updated_at
-     WHERE installed IS NOT 1 OR title <> excluded.title
-       OR cover_url IS NOT excluded.cover_url OR portrait_url IS NOT excluded.portrait_url
-       OR install_path IS NOT excluded.install_path`,
-  );
-  const hide = database.prepare('UPDATE games SET installed = 0, updated_at = ? WHERE id = ?');
-  let changes = 0;
-  database.transaction(() => {
-    for (const [appName, { kind: _kind, ...game }] of games) {
-      changes += upsert.run({ appName, ...game, now }).changes;
-    }
-    const known = database
-      .prepare(
-        `SELECT id, external_id FROM games
-         WHERE platform = 'external' AND installed_by = 'heroic' AND installed = 1`,
-      )
-      .all();
-    for (const game of known.filter((item) => !games.has(item.external_id))) {
-      changes += hide.run(now, game.id).changes;
-    }
-  })();
-  return changes > 0;
+  return saveExternalGames(database, 'heroic', await readHeroicSideloads(home));
 }
 
 // Marca na biblioteca o que está instalado pelo Heroic e diz se algo mudou. O que foi
@@ -170,4 +133,9 @@ async function launchHeroicGame(game, home, env = process.env) {
   await startDetached(command, flatpak ? ['run', FLATPAK_ID, ...args] : args, env);
 }
 
-module.exports = { launchHeroicGame, refreshHeroicInstalls, refreshHeroicSideloads };
+module.exports = {
+  launchHeroicGame,
+  readHeroicSideloads,
+  refreshHeroicInstalls,
+  refreshHeroicSideloads,
+};

@@ -87,7 +87,7 @@ export function Library(props: Props) {
     const store = status.stores.find((item) => item.id === id);
     const counts = countGames(store?.total ?? 0, store?.installed ?? 0);
     if (id === 'external') {
-      return `${counts}. Adicionados manualmente ao Heroic`;
+      return `${counts}. Adicionados manualmente à Steam ou ao Heroic`;
     }
     const storeAccount = id === 'steam' ? steam : account;
     if (storeAccount.operation === 'sync') {
@@ -141,7 +141,7 @@ export function Library(props: Props) {
         : 'Conecte suas contas para trazer seus jogos.';
     }
     if (filter.store === 'external') {
-      return 'Os jogos adicionados manualmente ao Heroic aparecem aqui.';
+      return 'Os jogos adicionados manualmente à Steam ou ao Heroic aparecem aqui.';
     }
     const name = storeNames[filter.store];
     return (filter.store === 'steam' ? steam : account).connected

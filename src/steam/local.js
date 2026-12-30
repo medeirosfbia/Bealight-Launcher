@@ -115,4 +115,4 @@ async function readInstalledGames(home, platform) {
   return installed;
 }
 
-module.exports = { findLocalAccount, parseVdf, readInstalledGames };
+module.exports = { findLocalAccount, getSteamDirectories, parseVdf, readInstalledGames };

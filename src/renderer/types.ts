@@ -34,6 +34,11 @@ export function isSteam(game: { platform: string }): boolean {
   return game.platform.toLowerCase() === 'steam';
 }
 
+// Inclui os jogos de fora da loja que a pessoa adicionou à Steam.
+export function opensInSteam(game: Game): boolean {
+  return isSteam(game) || game.installed_by === 'steam';
+}
+
 interface SyncRun {
   started_at: string;
   status: string;
@@ -67,7 +72,7 @@ export interface Game {
   installed: number | null;
   install_path: string | null;
   // Preenchido quando outro programa instalou o jogo.
-  installed_by: 'heroic' | null;
+  installed_by: 'heroic' | 'steam' | null;
   playtime_minutes: number | null;
   last_played_at?: string | null;
   favorite: number;

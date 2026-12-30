@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from './errors';
 import type { GameRun } from './GameNotice';
 import type { InstallChoice } from './InstallDialog';
-import { isSteam, type Game, type SteamAction } from './types';
+import { opensInSteam, type Game, type SteamAction } from './types';
 import type { Notify } from './Toasts';
 import type { UninstallChoice } from './UninstallDialog';
 
@@ -94,7 +94,7 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
   };
 
   const launch = async (game: Game) => {
-    if (isSteam(game)) {
+    if (opensInSteam(game)) {
       await openSteam(game, 'play');
       return;
     }
@@ -207,7 +207,7 @@ export function useGameActions({ notify, viewedGameId, onGameChange, onLibraryCh
   // O Heroic usa a própria sessão da Epic, então dispensa a conta conectada aqui.
   const canLaunch = (game: Game, connected: boolean | null) =>
     action === null &&
-    (isSteam(game) ||
+    (opensInSteam(game) ||
       game.installed_by === 'heroic' ||
       (connected === true && getRunState(game.id) === null));
 

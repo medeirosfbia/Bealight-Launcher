@@ -67,6 +67,12 @@ dele: jogar abre o jogo pelo próprio Heroic, com o prefixo e os saves de lá, e
 continua sendo feito nele. Os jogos adicionados manualmente ao Heroic também aparecem, em
 "Outros", enquanto o executável existir.
 
+## Jogos externos da Steam
+
+Os jogos de fora da loja adicionados à Steam também entram em "Outros", com as capas
+escolhidas lá, e abrem pela própria Steam. Se o mesmo arquivo também estiver no Heroic, só
+o do Heroic aparece.
+
 ## Lojas
 
 Epic e Steam abrem dentro da janela, cada uma em um `WebContentsView` com sandbox,

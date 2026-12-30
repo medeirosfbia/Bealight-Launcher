@@ -1,6 +1,16 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  safeStorage,
+  shell,
+} = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { getLibraryStatus, listGames, openDatabase, setFavorite } = require('./database');
 const { getExternalLinkUrl } = require('./external-links');
 const { getEpicGameDetails, getEpicGameSize } = require('./epic/details');
@@ -31,6 +41,12 @@ const { SteamAccount, validateAccount } = require('./steam/account');
 const { openSteamInBackground } = require('./steam/client');
 const { getSteamActionUrl, refreshSteamInstalls, syncSteamLibrary } = require('./steam/library');
 const { findLocalAccount } = require('./steam/local');
+const {
+  COVER_SCHEME,
+  getCoverPaths,
+  getShortcutUrl,
+  refreshSteamShortcuts,
+} = require('./steam/shortcuts');
 const { keepExistingProfile } = require('./profile');
 const { StoreViews } = require('./stores');
 
@@ -368,12 +384,21 @@ function registerSteamHandlers() {
     const game =
       Number.isSafeInteger(gameId) &&
       database
-        .prepare(`SELECT id, external_id FROM games WHERE id = ? AND platform = 'steam'`)
+        .prepare(
+          `SELECT id, platform, external_id FROM games
+           WHERE id = ? AND (platform = 'steam' OR (platform = 'external' AND installed_by = 'steam'))`,
+        )
         .get(gameId);
     if (!game) {
       throw new Error('Este jogo não está na biblioteca Steam.');
     }
-    const url = getSteamActionUrl(action, game.external_id);
+    if (game.platform === 'external' && action !== 'play') {
+      throw new Error('Este jogo foi adicionado manualmente. Gerencie-o pela Steam.');
+    }
+    const url =
+      game.platform === 'external'
+        ? getShortcutUrl(game.external_id)
+        : getSteamActionUrl(action, game.external_id);
     try {
       // Instalar e desinstalar continuam na janela da Steam; jogar não precisa dela.
       if (action !== 'play' || !(await openSteamInBackground(url))) {
@@ -393,6 +418,20 @@ function recordLaunch(gameId) {
   return database
     .prepare('INSERT INTO launch_history (game_id, launched_at, success) VALUES (?, ?, 1)')
     .run(gameId, new Date().toISOString()).lastInsertRowid;
+}
+
+// As capas que a pessoa escolheu na Steam são arquivos locais, que a página não pode abrir.
+function serveSteamCovers() {
+  protocol.handle(COVER_SCHEME, async (request) => {
+    for (const file of getCoverPaths(app.getPath('home'), request.url)) {
+      try {
+        return await net.fetch(pathToFileURL(file).href);
+      } catch {
+        // A capa pode estar em outra instalação da Steam.
+      }
+    }
+    return new Response(null, { status: 404 });
+  });
 }
 
 async function synchronizeEpic() {
@@ -417,6 +456,7 @@ async function refreshInstalls() {
       refreshSteamInstalls(database, home),
       refreshHeroicInstalls(database, home),
       refreshHeroicSideloads(database, home),
+      refreshSteamShortcuts(database, home),
     ]);
     for (const { reason } of results.filter((result) => result.status === 'rejected')) {
       console.error('Não foi possível conferir os jogos instalados por outro programa.', reason);
@@ -485,6 +525,9 @@ function createWindow() {
 }
 
 keepExistingProfile(app);
+protocol.registerSchemesAsPrivileged([
+  { scheme: COVER_SCHEME, privileges: { standard: true, secure: true } },
+]);
 
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
@@ -509,6 +552,7 @@ if (app.requestSingleInstanceLock()) {
     steamAccount = new SteamAccount({ userDataPath, safeStorage });
     registerIpcHandlers(userDataPath);
     registerSteamHandlers();
+    serveSteamCovers();
     try {
       await fillPortraitCovers(database, epicSession.cacheDirectory);
     } catch (error) {
