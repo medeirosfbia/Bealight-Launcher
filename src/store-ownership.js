@@ -18,14 +18,7 @@ function parseProductPage(storeId, url, title) {
   return null;
 }
 
-// Cópias que a pessoa já tem do jogo mostrado na loja.
-function findOwnedCopies(database, storeId, url, title) {
-  const page = parseProductPage(storeId, url, title);
-  if (!page) {
-    return [];
-  }
-  const fullTitle = normalizeTitle(page.title);
-  const baseTitle = getBaseTitle(fullTitle);
+function listOwnedGames(database) {
   return database
     .prepare(
       `SELECT g.id, g.platform, g.external_id, g.title,
@@ -37,27 +30,55 @@ function findOwnedCopies(database, storeId, url, title) {
        ORDER BY g.id`,
     )
     .all()
-    .flatMap((game) => {
-      const ownTitle = normalizeTitle(game.title);
-      let matches;
-      if (game.platform !== storeId) {
-        matches = baseTitle !== '' && getBaseTitle(ownTitle) === baseTitle;
-      } else {
-        // Na mesma loja, uma edição diferente é outro produto.
-        matches = page.appId
-          ? game.external_id === page.appId
-          : fullTitle !== '' && ownTitle === fullTitle;
-      }
-      return matches
-        ? {
-            id: game.id,
-            platform: game.platform,
-            title: game.title,
-            sameTitle: ownTitle === fullTitle,
-            family: game.access_types === 'family_shared',
-          }
-        : [];
-    });
+    .map((game) => ({
+      ...game,
+      fullTitle: normalizeTitle(game.title),
+      // Os endereços da Steam trazem o nome sem o "&".
+      slugTitle: normalizeTitle(game.title.replace(/&/g, ' ')),
+    }));
 }
 
-module.exports = { findOwnedCopies };
+function findCopies(ownedGames, storeId, { appId, title }) {
+  const fullTitle = normalizeTitle(title);
+  const baseTitle = getBaseTitle(fullTitle);
+  return ownedGames
+    .filter((game) => {
+      if (game.platform === storeId && appId) {
+        return game.external_id === appId;
+      }
+      if (fullTitle === '') {
+        return false;
+      }
+      // Na mesma loja, uma edição diferente é outro produto.
+      return game.platform === storeId
+        ? game.fullTitle === fullTitle
+        : [game.fullTitle, game.slugTitle].some((own) => getBaseTitle(own) === baseTitle);
+    })
+    .map((game) => ({
+      id: game.id,
+      platform: game.platform,
+      title: game.title,
+      sameTitle: game.fullTitle === fullTitle,
+      family: game.access_types === 'family_shared',
+    }));
+}
+
+// O que a pessoa já tem do que a loja está mostrando: um jogo, um pacote ou o carrinho.
+// "list" é o conteúdo lido de um pacote ou carrinho, quando a página é um deles.
+function findOwnership(database, storeId, { url, title, list }) {
+  let kind = 'product';
+  let items = [parseProductPage(storeId, url, title)].filter(Boolean);
+  if (list?.items.length > 0) {
+    ({ kind, items } = list);
+  }
+  if (items.length === 0) {
+    return null;
+  }
+  const ownedGames = listOwnedGames(database);
+  const games = items
+    .map((item) => findCopies(ownedGames, storeId, item))
+    .filter((copies) => copies.length > 0);
+  return games.length > 0 ? { kind, total: items.length, games } : null;
+}
+
+module.exports = { findOwnership };

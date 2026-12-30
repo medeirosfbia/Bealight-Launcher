@@ -93,8 +93,10 @@ Legendary. Por isso o login feito na loja é separado do login em Contas.
   negados.
 
 Na página de um jogo que a pessoa já tem, em qualquer das lojas ou pela Família Steam, uma
-faixa avisa. A comparação é feita no computador, só com o endereço e o título da página:
-nenhum código entra no site da loja (`src/store-ownership.js`).
+faixa avisa. A comparação é feita no computador, com o endereço e o título da página
+(`src/store-ownership.js`). Em pacotes das duas lojas e no carrinho da Steam, o app também lê
+quais jogos a página lista, em um mundo isolado e sem alterar nada (`src/store-readers.js`). O
+carrinho da Epic ainda não é verificado.
 
 ## Visual
 

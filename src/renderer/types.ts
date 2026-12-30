@@ -121,6 +121,13 @@ export interface OwnedCopy {
   family: boolean;
 }
 
+// O que a pessoa já tem do que a loja mostra; cada item de "games" traz as cópias de um jogo.
+export interface Ownership {
+  kind: 'product' | 'bundle' | 'cart';
+  total: number;
+  games: OwnedCopy[][];
+}
+
 export interface StoreState {
   storeId: StoreId;
   host: string;
@@ -129,7 +136,7 @@ export interface StoreState {
   canGoBack: boolean;
   canGoForward: boolean;
   error: string | null;
-  owned: OwnedCopy[];
+  ownership: Ownership | null;
 }
 
 export type StoreAction = 'back' | 'forward' | 'reload' | 'home' | 'browser';

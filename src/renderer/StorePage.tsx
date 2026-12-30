@@ -78,10 +78,10 @@ export function StorePage({ store, onOpenGame }: Props) {
           Abrir no navegador
         </button>
       </div>
-      {state && state.owned.length > 0 && (
+      {state?.ownership && (
         <OwnedBanner
-          key={state.owned.map(({ id }) => id).join()}
-          copies={state.owned}
+          key={JSON.stringify(state.ownership)}
+          ownership={state.ownership}
           onOpenGame={onOpenGame}
         />
       )}

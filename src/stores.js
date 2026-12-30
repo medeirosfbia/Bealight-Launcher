@@ -1,20 +1,27 @@
 const { WebContentsView, shell } = require('electron');
+const { getPageReader, parseItems } = require('./store-readers');
 const { chooseWindowAction, getStore, parseBounds, parseHttps } = require('./store-rules');
 
 // O resto (câmera, localização, notificações, abrir outros programas) é negado.
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
 
+// Pacotes e carrinho são montados aos poucos e mudam sem trocar de página.
+const READ_INTERVAL_MS = 1500;
+const READER_WORLD = 1001;
+
 // Mostra as lojas dentro da janela. Cada uma roda isolada: sem preload, em sandbox e
 // com sessão própria, sem acesso ao app nem à credencial usada pelo Legendary.
 class StoreViews {
-  // findOwned(storeId, url, title) diz quais cópias do jogo mostrado a pessoa já tem.
-  constructor(window, findOwned) {
+  // findOwnership(storeId, page) diz o que a pessoa já tem do que a página mostra.
+  constructor(window, findOwnership) {
     this.window = window;
-    this.findOwned = findOwned;
+    this.findOwnership = findOwnership;
+    this.readTimer = null;
     this.views = new Map();
     this.current = null;
     // Sem a página do app, ninguém pediria para esconder a loja.
     window.webContents.on('did-navigate', () => this.hide());
+    window.on('closed', () => clearInterval(this.readTimer));
   }
 
   show(storeId, bounds) {
@@ -34,9 +41,12 @@ class StoreViews {
     entry.view.webContents.setAudioMuted(false);
     entry.view.setVisible(!entry.error);
     this.report(storeId);
+    this.readTimer ??= setInterval(() => void this.readPage(storeId), READ_INTERVAL_MS);
   }
 
   hide() {
+    clearInterval(this.readTimer);
+    this.readTimer = null;
     const entry = this.views.get(this.current);
     this.current = null;
     if (entry) {
@@ -85,7 +95,7 @@ class StoreViews {
       sandbox: true,
     };
     const view = new WebContentsView({ webPreferences });
-    const entry = { view, error: null, failedUrl: null };
+    const entry = { view, error: null, failedUrl: null, list: null, reading: false };
     const contents = view.webContents;
     view.setBackgroundColor('#0c1118');
     view.setVisible(false);
@@ -156,6 +166,34 @@ class StoreViews {
     );
   }
 
+  async readPage(storeId) {
+    const entry = this.views.get(storeId);
+    const contents = entry?.view.webContents;
+    if (!contents || contents.isDestroyed() || entry.reading || entry.error) {
+      return;
+    }
+    const url = contents.getURL();
+    const reader = getPageReader(storeId, url);
+    if (!reader) {
+      return;
+    }
+    entry.reading = true;
+    try {
+      const items = parseItems(
+        await contents.executeJavaScriptInIsolatedWorld(READER_WORLD, [{ code: reader.code }]),
+      );
+      const list = { url, kind: reader.kind, items };
+      if (!contents.isDestroyed() && JSON.stringify(list) !== JSON.stringify(entry.list)) {
+        entry.list = list;
+        this.report(storeId);
+      }
+    } catch (error) {
+      console.error('Não foi possível ler os jogos da página da loja.', error);
+    } finally {
+      entry.reading = false;
+    }
+  }
+
   report(storeId) {
     const entry = this.views.get(storeId);
     if (!entry || this.window.isDestroyed()) {
@@ -168,7 +206,13 @@ class StoreViews {
       storeId,
       host: parseHttps(url)?.hostname ?? '',
       title,
-      owned: entry.error ? [] : this.findOwned(storeId, url, title),
+      ownership: entry.error
+        ? null
+        : this.findOwnership(storeId, {
+            url,
+            title,
+            list: entry.list?.url === url ? entry.list : null,
+          }),
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
