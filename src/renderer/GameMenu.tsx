@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameDialog } from './GameDialogs';
-import { isSteam, type Game } from './types';
+import { getStoreName, isSteam, type Game } from './types';
 import type { GameActions } from './useGameActions';
 
 export interface MenuTarget {
@@ -28,7 +28,7 @@ interface MenuItem {
   danger?: boolean;
 }
 
-function getPlayItems({ target: { game }, connected, actions, onDialog }: Props): MenuItem[] {
+function getPlayItems(game: Game, { connected, actions, onDialog }: Props): MenuItem[] {
   const installed = game.installed === 1;
   if (isSteam(game)) {
     return installed
@@ -61,7 +61,7 @@ function getPlayItems({ target: { game }, connected, actions, onDialog }: Props)
       ];
 }
 
-function getManageItems({ target: { game }, actions, onDialog }: Props): MenuItem[] {
+function getManageItems(game: Game, { actions, onDialog }: Props): MenuItem[] {
   if (game.installed !== 1 || game.is_dlc || game.installed_by) {
     return [];
   }
@@ -90,9 +90,26 @@ function getManageItems({ target: { game }, actions, onDialog }: Props): MenuIte
   ];
 }
 
+// Com mais de uma cópia em jogo, cada opção diz de qual loja é.
+function forEachCopy(
+  copies: Game[],
+  props: Props,
+  getItems: (game: Game, props: Props) => MenuItem[],
+): MenuItem[] {
+  return copies.flatMap((copy) =>
+    getItems(copy, props).map((item) => ({
+      ...item,
+      label:
+        copies.length > 1 ? `${item.label} (${getStoreName(copy.platform)})` : item.label,
+    })),
+  );
+}
+
 export function GameMenu(props: Props) {
   const { target, onClose } = props;
   const { game } = target;
+  const copies = game.copies.map((copy) => ({ ...copy, copies: game.copies }));
+  const installed = copies.filter((copy) => copy.installed === 1);
   const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: target.x, top: target.y });
 
@@ -151,7 +168,7 @@ export function GameMenu(props: Props) {
   };
 
   const groups: MenuItem[][] = [
-    getPlayItems(props),
+    forEachCopy(installed.length > 0 ? installed : copies, props, getPlayItems),
     [
       { label: 'Ver detalhes', onSelect: () => props.onOpen(game) },
       {
@@ -159,7 +176,7 @@ export function GameMenu(props: Props) {
         onSelect: () => props.onFavorite(game),
       },
     ],
-    getManageItems(props),
+    forEachCopy(installed, props, getManageItems),
   ].filter((group) => group.length > 0);
 
   return (

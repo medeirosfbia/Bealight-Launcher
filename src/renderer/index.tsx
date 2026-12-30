@@ -45,7 +45,16 @@ function App() {
 
   const reloadLibrary = () => setRefresh((current) => current + 1);
   const changeGame = (gameId: number, change: Partial<Game>) =>
-    setSelectedGame((game) => (game?.id === gameId ? { ...game, ...change } : game));
+    setSelectedGame(
+      (game) =>
+        game && {
+          ...game,
+          ...(game.id === gameId ? change : {}),
+          copies: game.copies.map((copy) =>
+            copy.id === gameId ? { ...copy, ...change } : copy,
+          ),
+        },
+    );
 
   const account = useEpicAccount(page.name, notify, reloadLibrary);
   const steam = useSteamAccount(notify, reloadLibrary);
@@ -91,7 +100,11 @@ function App() {
         void window.biblioteca
           ?.listGames({})
           .then((list) =>
-            setSelectedGame((game) => list.find((item) => item.id === game?.id) ?? game),
+            setSelectedGame((game) => {
+              const updated = list.find((item) => item.copies.some(({ id }) => id === game?.id));
+              const copy = updated?.copies.find(({ id }) => id === game?.id);
+              return updated && copy ? { ...copy, copies: updated.copies } : game;
+            }),
           )
           .catch((error: unknown) => {
             console.error('Não foi possível atualizar o jogo aberto.', error);
@@ -115,12 +128,27 @@ function App() {
     navigate({ name: 'game' });
   };
 
+  const openGameById = (gameId: number) => {
+    void window.biblioteca
+      ?.listGames({})
+      .then((list) => {
+        const game = list.find((item) => item.copies.some(({ id }) => id === gameId));
+        if (game) {
+          openGame(game);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Não foi possível abrir o jogo.', error);
+        notify('error', 'Não foi possível abrir o jogo.');
+      });
+  };
+
   const toggleFavorite = (game: Game) => {
     const favorite = game.favorite !== 1;
     void window.biblioteca
       ?.setFavorite(game.id, favorite)
       .then(() => {
-        changeGame(game.id, { favorite: favorite ? 1 : 0 });
+        game.copies.forEach(({ id }) => changeGame(id, { favorite: favorite ? 1 : 0 }));
         reloadLibrary();
       })
       .catch((error: unknown) => {
@@ -157,17 +185,19 @@ function App() {
         )}
         {page.name === 'game' && selectedGame && (
           <GamePage
-            key={selectedGame.id}
             game={selectedGame}
             connected={account.connected}
             actions={actions}
+            onCopy={(copy) => setSelectedGame({ ...copy, copies: selectedGame.copies })}
             onBack={() => navigate({ name: 'library' })}
             onFavorite={toggleFavorite}
             onOpenAccounts={() => navigate({ name: 'accounts' })}
             onDialog={setDialog}
           />
         )}
-        {page.name === 'store' && <StorePage key={page.store} store={page.store} />}
+        {page.name === 'store' && (
+          <StorePage key={page.store} store={page.store} onOpenGame={openGameById} />
+        )}
         {page.name === 'accounts' && <AccountsPage account={account} steam={steam} />}
         {page.name === 'settings' && (
           <SettingsPage

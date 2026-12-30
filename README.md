@@ -73,6 +73,13 @@ Os jogos de fora da loja adicionados à Steam também entram em "Outros", com as
 escolhidas lá, e abrem pela própria Steam. Se o mesmo arquivo também estiver no Heroic, só
 o do Heroic aparece.
 
+## Ficha única por jogo
+
+Cópias do mesmo jogo em lojas diferentes aparecem como um só na biblioteca, e a página dele
+mostra cada cópia. A comparação usa o título, sem símbolos e sem edições como "Game of the
+Year" ou "Deluxe". Itens da mesma loja nunca são unidos, nem versões vendidas como outro
+produto, como "Definitive" e "Remastered". As regras estão em `src/game-groups.js`.
+
 ## Lojas
 
 Epic e Steam abrem dentro da janela, cada uma em um `WebContentsView` com sandbox,
@@ -84,6 +91,10 @@ Legendary. Por isso o login feito na loja é separado do login em Contas.
   sistema; pop-ups de pagamento e login abrem em uma janela isolada.
 - Downloads, câmera, localização, notificações e abertura de outros programas são
   negados.
+
+Na página de um jogo que a pessoa já tem, em qualquer das lojas ou pela Família Steam, uma
+faixa avisa. A comparação é feita no computador, só com o endereço e o título da página:
+nenhum código entra no site da loja (`src/store-ownership.js`).
 
 ## Visual
 

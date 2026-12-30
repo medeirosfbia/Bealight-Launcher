@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from './errors';
 import { Icon } from './icons';
+import { OwnedBanner } from './OwnedBanner';
 import { storeNames, type StoreAction, type StoreId, type StoreState } from './types';
 
 // A página da loja é desenhada pelo processo principal por cima de ".store-frame".
 // Aqui só ficam a barra e a posição dela.
-export function StorePage({ store }: { store: StoreId }) {
+interface Props {
+  store: StoreId;
+  onOpenGame: (gameId: number) => void;
+}
+
+export function StorePage({ store, onOpenGame }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<StoreState | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -72,6 +78,13 @@ export function StorePage({ store }: { store: StoreId }) {
           Abrir no navegador
         </button>
       </div>
+      {state && state.owned.length > 0 && (
+        <OwnedBanner
+          key={state.owned.map(({ id }) => id).join()}
+          copies={state.owned}
+          onOpenGame={onOpenGame}
+        />
+      )}
       <div className="store-frame" ref={frame}>
         {error ? (
           <div className="store-failure" role="alert">

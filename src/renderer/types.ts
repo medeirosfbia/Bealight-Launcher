@@ -34,6 +34,12 @@ export function isSteam(game: { platform: string }): boolean {
   return game.platform.toLowerCase() === 'steam';
 }
 
+// Lojas em que a pessoa tem o jogo.
+export function describeStores(game: Game): string {
+  const names = [...new Set(game.copies.map((copy) => getStoreName(copy.platform)))];
+  return new Intl.ListFormat('pt-BR').format(names);
+}
+
 // Inclui os jogos de fora da loja que a pessoa adicionou à Steam.
 export function opensInSteam(game: Game): boolean {
   return isSteam(game) || game.installed_by === 'steam';
@@ -77,7 +83,11 @@ export interface Game {
   last_played_at?: string | null;
   favorite: number;
   access_types: string | null;
+  // Todas as cópias do jogo nas lojas, incluindo esta.
+  copies: GameCopy[];
 }
+
+export type GameCopy = Omit<Game, 'copies'>;
 
 export interface EpicSyncResult {
   added: number;
@@ -103,6 +113,14 @@ interface EpicConnectionStatus {
   lastSync: SyncRun | null;
 }
 
+export interface OwnedCopy {
+  id: number;
+  platform: StoreId;
+  title: string;
+  sameTitle: boolean;
+  family: boolean;
+}
+
 export interface StoreState {
   storeId: StoreId;
   host: string;
@@ -111,6 +129,7 @@ export interface StoreState {
   canGoBack: boolean;
   canGoForward: boolean;
   error: string | null;
+  owned: OwnedCopy[];
 }
 
 export type StoreAction = 'back' | 'forward' | 'reload' | 'home' | 'browser';

@@ -3,7 +3,7 @@ import { Cover } from './Cover';
 import type { OpenMenu } from './GameMenu';
 import { Icon } from './icons';
 import {
-  getStoreName,
+  describeStores,
   storeNames,
   type Collection,
   type Featured,
@@ -304,7 +304,7 @@ export function Library(props: Props) {
         ) : games.length > 0 ? (
           <ul className="game-grid">
             {games.map((game) => {
-              const running = actions.getRunState(game.id) !== null;
+              const running = game.copies.some((copy) => actions.getRunState(copy.id) !== null);
               const installed = game.installed === 1;
               return (
                 <li key={game.id} onContextMenu={(event) => props.onMenu(game, event)}>
@@ -319,7 +319,7 @@ export function Library(props: Props) {
                     </span>
                     <span className="game-name">{game.title}</span>
                     <span className={installed ? 'game-meta installed-mark' : 'game-meta'}>
-                      {running ? 'Jogando' : installed ? 'Instalado' : getStoreName(game.platform)}
+                      {running ? 'Jogando' : installed ? 'Instalado' : describeStores(game)}
                     </span>
                   </button>
                   <button

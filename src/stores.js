@@ -7,8 +7,10 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
 // Mostra as lojas dentro da janela. Cada uma roda isolada: sem preload, em sandbox e
 // com sessão própria, sem acesso ao app nem à credencial usada pelo Legendary.
 class StoreViews {
-  constructor(window) {
+  // findOwned(storeId, url, title) diz quais cópias do jogo mostrado a pessoa já tem.
+  constructor(window, findOwned) {
     this.window = window;
+    this.findOwned = findOwned;
     this.views = new Map();
     this.current = null;
     // Sem a página do app, ninguém pediria para esconder a loja.
@@ -160,10 +162,13 @@ class StoreViews {
       return;
     }
     const contents = entry.view.webContents;
+    const url = contents.getURL();
+    const title = contents.getTitle();
     this.window.webContents.send('store:state', {
       storeId,
-      host: parseHttps(contents.getURL())?.hostname ?? '',
-      title: contents.getTitle(),
+      host: parseHttps(url)?.hostname ?? '',
+      title,
+      owned: entry.error ? [] : this.findOwned(storeId, url, title),
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),

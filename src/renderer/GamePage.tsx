@@ -4,13 +4,14 @@ import { EpicGameDetails } from './EpicGameDetails';
 import type { GameDialog } from './GameDialogs';
 import { Icon } from './icons';
 import { SteamGameDetails } from './SteamGameDetails';
-import { getStoreName, isSteam, type Game } from './types';
+import { getStoreName, isSteam, type Game, type GameCopy } from './types';
 import type { GameActions } from './useGameActions';
 
 interface Props {
   game: Game;
   connected: boolean | null;
   actions: GameActions;
+  onCopy: (copy: GameCopy) => void;
   onBack: () => void;
   onFavorite: (game: Game) => void;
   onOpenAccounts: () => void;
@@ -28,6 +29,12 @@ export function GamePage(props: Props) {
   const isExternal = game.platform === 'external';
   const installed = game.installed === 1;
   const byHeroic = game.installed_by === 'heroic';
+  let installedMark = 'Instalado';
+  if (byHeroic) {
+    installedMark = 'Instalado pelo Heroic';
+  } else if (isExternal) {
+    installedMark = 'Adicionado à Steam';
+  }
   // Operação em andamento neste jogo; em outro jogo, só bloqueia os botões.
   const viewedAction = target?.id === game.id ? action : null;
   const runState = actions.getRunState(game.id);
@@ -108,18 +115,30 @@ export function GamePage(props: Props) {
               {[getStoreName(game.platform), game.developer].filter(Boolean).join(', ')}
             </p>
             <h2>{game.title}</h2>
-            {installed && <p className="installed-mark">
-                {byHeroic
-                  ? 'Instalado pelo Heroic'
-                  : isExternal
-                    ? 'Adicionado à Steam'
-                    : 'Instalado'}
-              </p>}
+            {installed && <p className="installed-mark">{installedMark}</p>}
           </div>
         </div>
       </div>
 
       <div className="game-body">
+        {game.copies.length > 1 && (
+          <div className="game-copies" role="group" aria-label="Suas cópias deste jogo">
+            {game.copies.map((copy) => (
+              <button
+                key={copy.id}
+                type="button"
+                aria-pressed={copy.id === game.id}
+                onClick={() => props.onCopy(copy)}
+              >
+                <strong>{getStoreName(copy.platform)}</strong>
+                <span>{copy.title}</span>
+                <span className={copy.installed === 1 ? 'installed-mark' : undefined}>
+                  {copy.installed === 1 ? 'Instalado' : 'Não instalado'}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {(isEpic || isExternal) && !game.is_dlc && (
           <div className="game-actions">
             {mainAction}

@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const { mkdirSync } = require('node:fs');
 const { dirname } = require('node:path');
+const { groupGames } = require('./game-groups');
 
 const migrations = [
   {
@@ -138,6 +139,42 @@ const storeFilters = new Set(['any', 'steam', 'epic', 'external']);
 const LISTED = "NOT (g.platform = 'external' AND COALESCE(g.installed, 0) = 0)";
 const installationFilters = new Set(['any', 'installed', 'not-installed']);
 
+const GAME_COLUMNS = `g.id, g.platform, g.external_id, g.title, g.developer,
+  g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
+  g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite`;
+
+function queryGames(database, conditions, parameters = []) {
+  return database
+    .prepare(
+      `SELECT ${GAME_COLUMNS}, GROUP_CONCAT(DISTINCT ar.access_type) AS access_types
+       FROM games g
+       LEFT JOIN access_records ar ON ar.game_id = g.id
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY g.id
+       ORDER BY g.title COLLATE NOCASE, g.id
+       LIMIT 5000`,
+    )
+    .all(...parameters);
+}
+
+// Cada grupo reúne as cópias de um jogo, com a melhor para jogar na frente.
+function getGameGroups(database) {
+  return groupGames(queryGames(database, [LISTED, 'g.is_dlc = 0'])).map((copies) =>
+    copies.sort(
+      (first, second) =>
+        (second.installed ?? 0) - (first.installed ?? 0) ||
+        (second.last_played_at ?? '').localeCompare(first.last_played_at ?? '') ||
+        first.id - second.id,
+    ),
+  );
+}
+
+// O favorito é do jogo, então vale para todas as cópias.
+function withCopies(game, copies) {
+  const favorite = copies.some((copy) => copy.favorite === 1) ? 1 : 0;
+  return { ...game, favorite, copies: copies.map((copy) => ({ ...copy, favorite })) };
+}
+
 function listGames(database, input) {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new TypeError('Parâmetros inválidos');
@@ -198,24 +235,27 @@ function listGames(database, input) {
     parameters.push(`%${escapedSearch}%`);
   }
 
-  return database
-    .prepare(
-      `SELECT g.id, g.platform, g.external_id, g.title, g.developer,
-              g.description, g.cover_url, g.portrait_url, g.store_url, g.is_dlc, g.installed,
-              g.install_path, g.installed_by, g.playtime_minutes, g.last_played_at, g.favorite,
-              GROUP_CONCAT(DISTINCT ar.access_type) AS access_types
-       FROM games g
-       LEFT JOIN access_records ar ON ar.game_id = g.id
-       WHERE ${conditions.join(' AND ')}
-       GROUP BY g.id
-       ORDER BY g.title COLLATE NOCASE
-       LIMIT 5000`,
-    )
-    .all(...parameters);
+  const matches = new Map(
+    queryGames(database, conditions, parameters).map((game) => [game.id, game]),
+  );
+  const games = [...matches.values()]
+    .filter((game) => game.is_dlc)
+    .map((game) => withCopies(game, [game]));
+  for (const copies of getGameGroups(database)) {
+    const found = copies.find((copy) => matches.has(copy.id));
+    // Sem escolher uma loja, vale o jogo como um todo: aparece a melhor cópia, e basta uma
+    // instalada para ele contar como instalado.
+    const game = found && store === 'any' ? copies[0] : found;
+    if (game && !(installation === 'not-installed' && game.installed === 1)) {
+      games.push(withCopies(game, copies));
+    }
+  }
+  return games.sort((first, second) => first.title.localeCompare(second.title, 'pt-BR'));
 }
 
 // Números mostrados na biblioteca. Conteúdos adicionais não contam como jogos.
 function getLibraryStatus(database, featured = 'installed') {
+  const groups = getGameGroups(database);
   const count = (condition) =>
     database.prepare(`SELECT COUNT(*) AS count FROM games g WHERE ${LISTED} AND ${condition}`).get().count;
   const withAccess = (type) =>
@@ -233,12 +273,14 @@ function getLibraryStatus(database, featured = 'installed') {
     lastSync: lastSync.get(id) ?? null,
   }));
   return {
-    total: count('g.is_dlc = 0'),
-    installed: count('g.is_dlc = 0 AND g.installed = 1'),
-    featured: listFeaturedGames(database, featured),
+    total: groups.length,
+    installed: groups.filter((copies) => copies[0].installed === 1).length,
+    featured: listFeaturedGames(database, featured, groups),
     stores,
     collections: {
-      favorites: count('g.favorite = 1'),
+      favorites:
+        groups.filter((copies) => copies.some((copy) => copy.favorite === 1)).length +
+        count('g.is_dlc = 1 AND g.favorite = 1'),
       dlc: count('g.is_dlc = 1'),
       family: withAccess('family_shared'),
       free: withAccess('free_to_play'),
@@ -253,19 +295,17 @@ const featuredConditions = {
   favorites: 'favorite = 1',
 };
 
-function listFeaturedGames(database, featured) {
+function listFeaturedGames(database, featured, groups) {
   if (featured === 'off') {
     return [];
   }
   if (!Object.hasOwn(featuredConditions, featured)) {
     throw new TypeError('Destaque da biblioteca inválido.');
   }
-  return database
+  const rows = database
     .prepare(
       `SELECT * FROM (
-         SELECT g.id, g.platform, g.external_id, g.title, g.developer, g.description,
-                g.cover_url, g.portrait_url, g.is_dlc, g.installed, g.install_path,
-                g.installed_by, g.playtime_minutes, g.favorite,
+         SELECT g.id, g.title, g.installed, g.favorite,
                 NULLIF(MAX(
                   COALESCE((SELECT MAX(lh.launched_at) FROM launch_history lh
                             WHERE lh.game_id = g.id), ''),
@@ -275,17 +315,36 @@ function listFeaturedGames(database, featured) {
          WHERE g.is_dlc = 0 AND ${LISTED}
        )
        WHERE ${featuredConditions[featured]}
-       ORDER BY last_launched_at IS NULL, last_launched_at DESC, title COLLATE NOCASE
-       LIMIT 6`,
+       ORDER BY last_launched_at IS NULL, last_launched_at DESC, title COLLATE NOCASE`,
     )
     .all();
+  const groupOf = new Map(groups.flatMap((copies) => copies.map((copy) => [copy.id, copies])));
+  const highlights = new Map();
+  for (const { id, last_launched_at } of rows) {
+    const copies = groupOf.get(id);
+    if (!highlights.has(copies)) {
+      // Entre cópias instaladas vale a jogada por último; sem nenhuma, a que apareceu.
+      const played = copies.find((copy) => copy.id === id);
+      const game = played.installed === 1 || copies[0].installed !== 1 ? played : copies[0];
+      highlights.set(copies, { ...withCopies(game, copies), last_launched_at });
+    }
+  }
+  return [...highlights.values()].slice(0, 6);
 }
 
 function setFavorite(database, gameId, favorite) {
   if (!Number.isSafeInteger(gameId) || typeof favorite !== 'boolean') {
     throw new TypeError('Jogo inválido.');
   }
-  database.prepare('UPDATE games SET favorite = ? WHERE id = ?').run(favorite ? 1 : 0, gameId);
+  const copies = getGameGroups(database).find((group) =>
+    group.some((copy) => copy.id === gameId),
+  ) ?? [{ id: gameId }];
+  const update = database.prepare('UPDATE games SET favorite = ? WHERE id = ?');
+  database.transaction(() => {
+    for (const { id } of copies) {
+      update.run(favorite ? 1 : 0, id);
+    }
+  })();
 }
 
 function migrateDatabase(database) {

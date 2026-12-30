@@ -843,6 +843,40 @@ strong {
   padding: 30px 40px 0;
 }
 
+.game-copies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.game-copies button {
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 12px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  color: var(--text-soft);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.game-copies button:hover {
+  background: var(--surface-high);
+}
+
+.game-copies button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.game-copies strong {
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
 .game-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1019,6 +1053,44 @@ strong {
   color: var(--text-soft);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.owned-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 20px;
+  border-bottom: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  background: var(--surface-high);
+}
+
+.owned-banner > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.owned-banner p {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+
+.owned-banner .close-button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-soft);
+  background: transparent;
+}
+
+.owned-banner .close-button:hover {
+  color: var(--text);
+  background: var(--surface-hover);
 }
 
 .store-frame {

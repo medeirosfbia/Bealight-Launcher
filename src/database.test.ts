@@ -129,6 +129,41 @@ describe('library game filters', () => {
     }
   });
 
+  it('treats copies from different stores as one game', () => {
+    const database = openDatabase(':memory:');
+    try {
+      const insert = database.prepare(
+        `INSERT INTO games (platform, external_id, title, installed, created_at, updated_at)
+         VALUES (?, ?, ?, ?, '', '')`,
+      );
+      insert.run('epic', 'a', 'Twice: Deluxe Edition', 0);
+      insert.run('steam', '1', 'Twice', 1);
+      insert.run('epic', 'b', 'Once', 0);
+      const list = (filter: object) =>
+        listGames(database, filter).map((game: any) => `${game.platform}:${game.title}`);
+
+      expect(list({})).toEqual(['epic:Once', 'steam:Twice']);
+      expect(list({ store: 'epic' })).toEqual(['epic:Once', 'epic:Twice: Deluxe Edition']);
+      expect(list({ search: 'deluxe' })).toEqual(['steam:Twice']);
+      expect(list({ installation: 'not-installed' })).toEqual(['epic:Once']);
+      expect(list({ installation: 'not-installed', store: 'epic' })).toHaveLength(2);
+
+      const [game] = listGames(database, { store: 'epic', search: 'Twice' });
+      expect(game.copies.map((copy: any) => copy.platform)).toEqual(['steam', 'epic']);
+      setFavorite(database, game.id, true);
+      expect(list({ section: 'favorites' })).toEqual(['steam:Twice']);
+      expect(getLibraryStatus(database, 'favorites')).toMatchObject({
+        total: 2,
+        installed: 1,
+        featured: [{ title: 'Twice', platform: 'steam' }],
+        collections: { favorites: 1 },
+      });
+      expect(getLibraryStatus(database).stores[0]).toMatchObject({ id: 'epic', total: 2 });
+    } finally {
+      database.close();
+    }
+  });
+
   it('chooses the featured games by setting', () => {
     const database = createDatabase();
     try {

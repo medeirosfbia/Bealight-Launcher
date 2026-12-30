@@ -48,6 +48,7 @@ const {
   refreshSteamShortcuts,
 } = require('./steam/shortcuts');
 const { keepExistingProfile } = require('./profile');
+const { findOwnedCopies } = require('./store-ownership');
 const { StoreViews } = require('./stores');
 
 let database;
@@ -515,7 +516,9 @@ function createWindow() {
   mainWindow.on('focus', () => void refreshInstalls());
   mainWindow.webContents.once('did-finish-load', () => void refreshInstalls());
 
-  storeViews = new StoreViews(mainWindow);
+  storeViews = new StoreViews(mainWindow, (...page) =>
+    database ? findOwnedCopies(database, ...page) : [],
+  );
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
