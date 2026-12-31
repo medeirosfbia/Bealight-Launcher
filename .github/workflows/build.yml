@@ -41,7 +41,7 @@ jobs:
       - if: github.ref_type == 'tag'
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - if: matrix.system == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot squashfs-tools
       - run: npm run make
       - name: Juntar os arquivos
         run: |
@@ -52,6 +52,7 @@ jobs:
           else
             cp out/make/deb/x64/*.deb "release/Bealight-$version-linux.deb"
             cp out/make/rpm/x64/*.rpm "release/Bealight-$version-linux.rpm"
+            cp out/make/AppImage/x64/*.AppImage "release/Bealight-$version-linux.AppImage"
             cp out/make/zip/linux/x64/*.zip "release/Bealight-$version-linux.zip"
           fi
       - uses: actions/upload-artifact@v7

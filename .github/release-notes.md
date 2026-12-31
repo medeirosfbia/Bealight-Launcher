@@ -4,9 +4,11 @@ Versão de teste do Bealight, que reúne suas bibliotecas da Epic e da Steam em 
 
 - **Windows:** o arquivo `.exe`. Ele não é assinado, então o Windows mostra um aviso ao abrir:
   clique em "Mais informações" e depois em "Executar assim mesmo".
-- **Fedora e parecidos:** o arquivo `.rpm`.
+- **Bazzite, SteamOS e outros Linux:** o arquivo `.AppImage`. Nas propriedades dele, permita a
+  execução e abra com dois cliques. Para ter um atalho no menu, use o Gear Lever.
+- **Fedora:** o arquivo `.rpm`.
 - **Ubuntu, Debian e parecidos:** o arquivo `.deb`.
-- **Outros Linux, sem instalar:** extraia o `.zip` e abra o arquivo `bealight`.
+- **Se o `.AppImage` não abrir:** extraia o `.zip` e abra o arquivo `bealight`.
 
 No Linux, os jogos da Epic feitos para Windows precisam do `umu-launcher` instalado.
 

@@ -36,8 +36,8 @@ O suporte ao Windows é experimental: ainda falta testar em um computador de ver
 ## Publicar uma versão
 
 O GitHub Actions (`.github/workflows/build.yml`) testa o app e gera os arquivos para Windows
-(`.exe`) e Linux (`.rpm`, `.deb` e `.zip`) a cada envio à `main`. Uma tag também cria um rascunho
-de release com eles:
+(`.exe`) e Linux (`.AppImage`, `.rpm`, `.deb` e `.zip`) a cada envio à `main`. Uma tag também
+cria um rascunho de release com eles:
 
 ```bash
 git tag v1.0.0-beta.1

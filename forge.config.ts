@@ -5,6 +5,7 @@ import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
+import { MakerAppImage } from '@reforged/maker-appimage';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { version } from './package.json';
@@ -44,6 +45,17 @@ const config: ForgeConfig = {
         // Com "~", o Fedora entende que 1.0.0-beta.1 vem antes de 1.0.0.
         version: version.replace('-', '~'),
         license: 'MIT',
+        icon: 'src/assets/icon.png',
+        categories: ['Game'],
+      },
+    }),
+    new MakerAppImage({
+      options: {
+        // Versão fixa: a padrão da ferramenta muda sem aviso.
+        runtime:
+          'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64',
+        name: 'bealight',
+        productName: 'Bealight',
         icon: 'src/assets/icon.png',
         categories: ['Game'],
       },
