@@ -22,8 +22,7 @@ O suporte ao Windows é experimental: ainda falta testar em um computador de ver
 
 - Desenvolvimento: `npm install` e `npm start`, como no Linux. Os dados ficam em
   `%APPDATA%\Bealight`.
-- Instalador: `npm run make`, no próprio Windows, ou o arquivo `bealight-windows` que o GitHub
-  Actions gera a cada envio à `main` (`.github/workflows/windows.yml`). Ele não é assinado, então
+- Instalador: vem da release, ou de `npm run make` no próprio Windows. Ele não é assinado, então
   o Windows mostra um aviso do SmartScreen ao abrir.
 - Os jogos da Epic abrem direto, sem Wine. O app os reconhece pelos programas abertos de dentro
   da pasta do jogo, porque muitos começam por um iniciador que fecha em seguida.
@@ -33,6 +32,21 @@ O suporte ao Windows é experimental: ainda falta testar em um computador de ver
   continua sendo feito nele.
 - Ainda não há Game Pass. Jogos que exigem permissão de administrador não abrem quando foram
   instalados pelo Bealight.
+
+## Publicar uma versão
+
+O GitHub Actions (`.github/workflows/build.yml`) testa o app e gera os arquivos para Windows
+(`.exe`) e Linux (`.rpm`, `.deb` e `.zip`) a cada envio à `main`. Uma tag também cria um rascunho
+de release com eles:
+
+```bash
+git tag v1.0.0-beta.1
+git push origin v1.0.0-beta.1
+```
+
+O rascunho só fica público ao clicar em "Publish release", na página de releases do GitHub. A
+versão do app vem da tag, e um hífen nela marca a release como pré-release. O texto inicial fica
+em `.github/release-notes.md`.
 
 ## Testes
 

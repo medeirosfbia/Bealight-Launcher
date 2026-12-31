@@ -1,0 +1,84 @@
+# Testa o app e gera os instaladores. A cada envio à main eles ficam em "Artifacts" por 14 dias.
+# Uma tag como v1.0.0-beta.1 também cria um rascunho de release, publicado só à mão.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            runner: windows-latest
+          - system: linux
+            runner: ubuntu-latest
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # A tag decide a versão que o app mostra e que vai no nome dos arquivos.
+      - if: github.ref_type == 'tag'
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - if: matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+      - run: npm run make
+      - name: Juntar os arquivos
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir release
+          if [ '${{ matrix.system }}' = windows ]; then
+            cp out/make/squirrel.windows/x64/*Setup.exe "release/Bealight-$version-windows.exe"
+          else
+            cp out/make/deb/x64/*.deb "release/Bealight-$version-linux.deb"
+            cp out/make/rpm/x64/*.rpm "release/Bealight-$version-linux.rpm"
+            cp out/make/zip/linux/x64/*.zip "release/Bealight-$version-linux.zip"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bealight-${{ matrix.system }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Criar o rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--draft --verify-tag --title "Bealight ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* "${options[@]}"
