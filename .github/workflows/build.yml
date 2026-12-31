@@ -19,8 +19,9 @@ jobs:
         include:
           - system: windows
             runner: windows-latest
+          # O Electron Forge ainda não gera o .rpm com o rpm 6, do Ubuntu 26.04.
           - system: linux
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
